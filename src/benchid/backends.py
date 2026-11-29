@@ -1,4 +1,5 @@
 import hashlib
+import zipfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
@@ -7,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 from benchid.jobs import GenJob, TrainSpec
+from benchid.paths import TUFTS
 
 
 @dataclass(frozen=True)
@@ -62,4 +64,26 @@ class FakeBackend:
     ) -> GenResult:
         pixels = _rng(replace(job, repeat=0).id).integers(0, 256, (size[1] // 8, size[0] // 8, 3), dtype=np.uint8)
         Image.fromarray(pixels).resize(size, Image.NEAREST).save(out, format="PNG")
+        return GenResult(seconds=30.0, vram_gb=58.0)
+
+
+class TuftsBackend(FakeBackend):
+    name = "tufts"
+    photo = "TD_RGB_E_1.jpg"
+
+    def __init__(self, root: Path = TUFTS):
+        self.zips = {}
+        for z in sorted(root.glob("*/TD_RGB_*.zip")):
+            with zipfile.ZipFile(z) as zf:
+                self.zips.update(dict.fromkeys(zf.namelist(), z))
+
+    def generate(
+        self, job: GenJob, prompt: str, refs: tuple[Path, ...], lora: Path | None, size: tuple[int, int], out: Path
+    ) -> GenResult:
+        import cv2
+
+        name = f"{job.identity}/{self.photo}"
+        with zipfile.ZipFile(self.zips[name]) as zf:
+            bgr = cv2.imdecode(np.frombuffer(zf.read(name), np.uint8), cv2.IMREAD_COLOR)
+        cv2.imencode(".png", bgr)[1].tofile(out)
         return GenResult(seconds=30.0, vram_gb=58.0)

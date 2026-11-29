@@ -1,13 +1,13 @@
 import argparse
 from pathlib import Path
 
-from benchid.backends import FakeBackend
+from benchid.backends import FakeBackend, TuftsBackend
 from benchid.plan import Pilot
 from benchid.runner import BudgetExhausted, Runner
 from benchid.splits import split_by_angle
 from benchid.tracking import Tracker
 
-BACKENDS = {"falso": FakeBackend}
+BACKENDS = {"falso": FakeBackend, "tufts": TuftsBackend}
 
 
 def tufts_names(identity: str) -> list[str]:
