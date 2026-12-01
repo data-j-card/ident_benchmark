@@ -5,9 +5,9 @@ import tempfile
 import threading
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from benchid.arms import ARMS, Model
 from benchid.backends import GenBatch, GenResult, TrainItem, TrainResult
@@ -224,7 +224,7 @@ def run_process(argv: Argv, cwd: Path, env: dict[str, str]) -> Run:
     def sample() -> None:
         while not done.wait(1.0):
             out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-                                 capture_output=True, text=True)
+                                 capture_output=True, text=True, check=False)
             if out.returncode == 0:
                 peak[0] = max(peak[0], sum(float(v) for v in out.stdout.split()) / 1024)
 

@@ -27,7 +27,7 @@ def session_ceiling(d: dict, rng) -> dict:
     gallery = anchor_inputs(d)[3]
     is_input = np.array([view(p).is_input for p in d["photo"]])
     ids = d["identity"][is_input]
-    s = np.array([identity_similarity(e, anchor(gallery[int(i)]))[0] for e, i in zip(d["embedding"][is_input], ids)])
+    s = np.array([identity_similarity(e, anchor(gallery[int(i)]))[0] for e, i in zip(d["embedding"][is_input], ids, strict=True)])
     est = cluster_bootstrap_mean(s, ids, n_boot=N_BOOT, rng=rng)
     per = {int(i): float(s[ids == i].mean()) for i in np.unique(ids)}
     print(f"techo de sesion: {est.point:.3f} [{est.low:.3f}, {est.high:.3f}], {est.n_identities} identidades; "
@@ -45,7 +45,7 @@ def operating_points(scores: Scores, rng) -> tuple[list[dict], dict[str, np.ndar
             {
                 "alpha": a,
                 "tau": op.tau, "tau_ic95": [op.tau_low, op.tau_high],
-                "far_empirica": op.far, "falsas_aceptaciones": int(round(op.far * op.n_impostor)),
+                "far_empirica": op.far, "falsas_aceptaciones": round(op.far * op.n_impostor),
                 "tpr": op.tpr, "tpr_ic95": [op.tpr_low, op.tpr_high],
                 "parejas_con_falsa_aceptacion": len(fa),
                 "top_parejas": [[list(map(int, p)), n] for p, n in fa[:10]],
@@ -70,7 +70,7 @@ def histogram(points: list[dict], scores: Scores, path: Path) -> None:
     bins = np.linspace(-0.3, 1.0, 131)
     ax.hist(scores.impostor, bins=bins, density=True, alpha=0.6, label="impostores")
     ax.hist(scores.genuine, bins=bins, density=True, alpha=0.6, label="genuinos")
-    for p, ls in zip(points, ("--", ":")):
+    for p, ls in zip(points, ("--", ":"), strict=True):
         ax.axvline(p["tau"], color="k", ls=ls, label=f"τ @ FAR {p['alpha']:.0e} = {p['tau']:.3f}")
     ax.set_xlabel("coseno ArcFace (antelopev2) con el ancla de galería")
     ax.legend(fontsize=8)

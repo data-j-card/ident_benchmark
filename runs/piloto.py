@@ -41,7 +41,7 @@ def main() -> None:
             print(f"{name}: {len(phase.trains)} entrenamientos, {len(phase.gens)} imagenes")
             runner.run(phase)
     except BudgetExhausted as stop:
-        raise SystemExit(f"stopped: {stop}")
+        raise SystemExit(f"stopped: {stop}") from None
     print(f"gasto acumulado USD {runner.spent_usd():.2f}")
 
 

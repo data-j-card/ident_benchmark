@@ -3,9 +3,9 @@ import json
 import os
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from benchid.paths import CONFIGS, REPO
 from benchid.plan import require_commit
