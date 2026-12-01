@@ -12,7 +12,7 @@ from benchid.embed import Face
 from benchid.identity import anchor, identity_similarity, match_rate
 from benchid.jobs import GenJob
 from benchid.paths import CALIBRACION, CONFIGS
-from benchid.runner import write_json
+from benchid.records import write_json
 
 
 @dataclass(frozen=True)

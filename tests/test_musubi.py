@@ -10,16 +10,10 @@ from benchid.hub import snapshot_dir
 from benchid.musubi import HIDREAM_DRIVER, MusubiBackend, Run, Settings
 from benchid.plan import Pilot
 from benchid.runner import Runner
-from benchid.splits import split_by_angle
+from benchid.splits import tufts_photos, tufts_split
 
 MUSUBI = Path("/m")
 SCRIPTS = MUSUBI / "src" / "musubi_tuner"
-
-
-def names(identity):
-    return [f"{identity}/TD_RGB_E_{k}.jpg" for k in range(1, 6)] + [
-        f"{identity}/TD_RGB_A_{r}_{c}.jpg" for r in range(1, 5) for c in range(9)
-    ]
 
 
 def option(argv, flag):
@@ -71,11 +65,11 @@ def setup(pilot, tmp_path):
     settings = replace(settings, pins={m: tuple(replace(p, sha256=fake_pin) for p in ps) for m, ps in settings.pins.items()})
     photos = tmp_path / "fotos"
     for identity in pilot.development:
-        for name in names(identity):
+        for name in tufts_photos(identity):
             (photos / name).parent.mkdir(parents=True, exist_ok=True)
             (photos / name).write_bytes(name.encode())
     fake = FakeMusubi()
-    runner = Runner(pilot, MusubiBackend(settings, fake), tmp_path / "salidas", lambda i: split_by_angle(i, names(i)), photos)
+    runner = Runner(pilot, MusubiBackend(settings, fake), tmp_path / "salidas", tufts_split, photos)
     return fake, runner, hub, photos, tmp_path / "salidas"
 
 

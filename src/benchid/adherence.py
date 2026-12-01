@@ -9,7 +9,7 @@ from pathlib import Path
 
 from benchid.paths import CONFIGS, REPO
 from benchid.plan import require_commit
-from benchid.runner import write_json
+from benchid.records import write_json
 
 IMAGE = "<image>"
 IMAGE_TOKEN_INDEX = -200
