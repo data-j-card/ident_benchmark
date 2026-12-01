@@ -3,7 +3,7 @@ import zipfile
 import numpy as np
 import pytest
 
-from benchid.backends import TuftsBackend
+from benchid.backends import GenBatch, GenRequest, TuftsBackend
 from benchid.jobs import GenJob
 
 cv2 = pytest.importorskip("cv2")
@@ -18,6 +18,6 @@ def test_tufts_backend_writes_the_identity_s_real_photo_pixel_for_pixel(tmp_path
         zf.writestr("7/TD_RGB_E_2.jpg", cv2.imencode(".jpg", 255 - photo)[1].tobytes())
     out = tmp_path / "out.png"
     job = GenJob("qwen_referencias", "w", "7", "P01", 42)
-    TuftsBackend(tmp_path).generate(job, "prompt", (), None, (832, 1248), out)
+    TuftsBackend(tmp_path).generate(GenBatch(None, (832, 1248), (GenRequest(job, "prompt", (), out),)))
     written = cv2.imdecode(np.fromfile(out, np.uint8), cv2.IMREAD_COLOR)
     assert np.array_equal(written, cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR))
