@@ -1,5 +1,8 @@
+import shutil
+
 import pytest
 
+from benchid.paths import CONFIGS
 from benchid.plan import Pilot, Weight
 
 
@@ -21,3 +24,12 @@ def test_jobs_carry_the_pinned_revisions_so_a_new_pin_yields_new_ids():
     job = pilot.phase("nativos").gens[0]
     model = "qwen" if job.arm.startswith("qwen") else "hidream"
     assert all(w.revision in job.weights for w in pilot.weights[model].values())
+
+
+def test_a_misspelled_phase_key_fails_when_the_config_loads(tmp_path):
+    shutil.copytree(CONFIGS, tmp_path, dirs_exist_ok=True)
+    toml = tmp_path / "piloto.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace("epocas_evaluadas", "epocas_evaluada", 1),
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="epocas_evaluada"):
+        Pilot.load(tmp_path)

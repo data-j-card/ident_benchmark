@@ -61,9 +61,9 @@ class Settings:
             pod=Pod(Path(cfg["musubi"]), cfg["python"], cfg["accelerate"], cfg["hf"], Path(cfg["hub"])),
             launcher=raw["lanzador"],
             recipe={"qwen": raw["qwen"], "hidream": raw["hidream"]},
-            data=pilot.raw["datos_entrenamiento"],
-            generation=pilot.raw["generacion"],
-            seed=pilot.raw["semilla"],
+            data=pilot.training_data,
+            generation=pilot.generation,
+            seed=pilot.seed,
             weights=pilot.weights,
             pins={m: pinned_for(m, configs) for m in ("qwen", "hidream")},
         )
