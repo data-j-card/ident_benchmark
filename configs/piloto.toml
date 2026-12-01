@@ -35,6 +35,25 @@ rank = 16
 lr = 5e-5
 epochs = 16
 
+[datos_entrenamiento]
+resolucion = [1024, 1024]
+cubetas = true
+resolucion_control = [1024, 1024]
+
+[generacion]
+multiplicador_lora = 1.0
+
+[generacion.qwen]
+pasos = 40
+guia = 4.0
+negativo = " "
+
+[generacion.hidream]
+variante = "full"
+pasos = 50
+guia = 5.0
+desplazamiento = 3.0
+
 [fases.nativos]
 brazos = ["qwen_referencias", "hidream_referencias"]
 
