@@ -13,10 +13,11 @@ from benchid.arms import ARMS, Model
 from benchid.backends import GenBatch, GenResult, TrainItem, TrainResult
 from benchid.hub import Pinned, download_argv, offline_env, pin_main, pinned_for, weight_path
 from benchid.jobs import GenJob, TrainSpec
-from benchid.paths import CONFIGS
+from benchid.paths import CONFIGS, REPO
 from benchid.plan import Pilot, Weight
 
 OUTPUT_NAME = "lora"
+HIDREAM_DRIVER = REPO / "runs" / "hidream_lotes.py"
 Argv = list[str]
 
 
@@ -178,6 +179,44 @@ class Qwen:
         return GenPlan({prompts: "\n".join(lines) + "\n"}, copies, argv, outputs)
 
 
+class HiDream:
+    def __init__(self, s: Settings) -> None:
+        self.s, self.r = s, s.recipe["hidream"]
+        self.g = s.generation["hidream"]
+
+    def train(self, spec: TrainSpec, items: tuple[TrainItem, ...], folder: Path) -> TrainPlan:
+        pod, jsonl, toml = self.s.pod, folder / "datos.jsonl", folder / "dataset.toml"
+        variant = ["--model_type", self.g["variante"]]
+        return TrainPlan(
+            {jsonl: dataset_jsonl(items), toml: dataset_toml(jsonl, folder / "cache", self.s.data, controls=False)},
+            (
+                [pod.python, pod.script("hidream_o1_cache_pixel.py"), "--dataset_config", str(toml),
+                 *flags(self.r["cache_pixeles"])],
+                [pod.python, pod.script("hidream_o1_cache_text_encoder_outputs.py"), "--dataset_config", str(toml),
+                 *variant, *flags(self.r["cache_texto"])],
+                [pod.accelerate, "launch", *flags(self.s.launcher), pod.script("hidream_o1_train_network.py"),
+                 "--dit", self.s.weight("hidream", "dit"), "--dataset_config", str(toml), *variant,
+                 *flags(self.r["entrenamiento"]), "--learning_rate", str(spec.lr), "--network_dim", str(spec.rank),
+                 "--max_train_epochs", str(spec.epochs), "--seed", str(self.s.seed),
+                 "--output_dir", str(folder), "--output_name", OUTPUT_NAME],
+            ),
+        )
+
+    def generate(self, batch: GenBatch, work: Path) -> GenPlan:
+        width, height = batch.size
+        lora = (["--lora_weight", str(batch.lora), "--lora_multiplier", str(self.s.generation["multiplicador_lora"])]
+                if batch.lora else [])
+        requests = {
+            "argv": ["--dit", self.s.weight("hidream", "dit"), "--model_type", self.g["variante"],
+                     "--image_size", str(height), str(width), "--infer_steps", str(self.g["pasos"]),
+                     "--guidance_scale", str(self.g["guia"]), "--flow_shift", str(self.g["desplazamiento"]), *lora],
+            "requests": [{"prompt": r.prompt, "ref_images": [str(p) for p in r.refs], "seed": image_seed(r.job),
+                          "save_path": str(r.out)} for r in batch.requests],
+        }
+        path = work / "peticiones.json"
+        return GenPlan({path: json.dumps(requests, indent=2)}, {}, [self.s.pod.python, str(HIDREAM_DRIVER), str(path)], {})
+
+
 def run_process(argv: Argv, cwd: Path, env: dict[str, str]) -> Run:
     peak = [0.0]
     done = threading.Event()
@@ -205,7 +244,7 @@ class MusubiBackend:
 
     def __init__(self, settings: Settings, execute: Execute = run_process) -> None:
         self.s, self.execute = settings, execute
-        self.recipes = {"qwen": Qwen(settings)}
+        self.recipes = {"qwen": Qwen(settings), "hidream": HiDream(settings)}
         self.ready: set[Model] = set()
 
     def _prepare(self, model: Model) -> None:
