@@ -7,6 +7,7 @@ from typing import Protocol
 import numpy as np
 from PIL import Image
 
+from benchid.embed import decode_bgr
 from benchid.jobs import GenJob, TrainSpec
 from benchid.paths import TUFTS
 
@@ -76,7 +77,7 @@ class FakeBackend:
         width, height = batch.size
         for r in batch.requests:
             pixels = _rng(r.job.id).integers(0, 256, (height // 8, width // 8, 3), dtype=np.uint8)
-            Image.fromarray(pixels).resize(batch.size, Image.NEAREST).save(r.out, format="PNG")
+            Image.fromarray(pixels).resize(batch.size, Image.Resampling.NEAREST).save(r.out, format="PNG")
         return GenResult(seconds=30.0 * len(batch.requests), vram_gb=58.0)
 
 
@@ -96,6 +97,6 @@ class TuftsBackend(FakeBackend):
         for r in batch.requests:
             name = f"{r.job.identity}/{self.photo}"
             with zipfile.ZipFile(self.zips[name]) as zf:
-                bgr = cv2.imdecode(np.frombuffer(zf.read(name), np.uint8), cv2.IMREAD_COLOR)
+                bgr = decode_bgr(zf.read(name), name)
             cv2.imencode(".png", bgr)[1].tofile(r.out)
         return GenResult(seconds=30.0 * len(batch.requests), vram_gb=58.0)

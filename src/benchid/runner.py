@@ -22,10 +22,6 @@ class MissingImages(RuntimeError):
     pass
 
 
-def _read(path: Path) -> dict | None:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-
-
 class Runner:
     def __init__(
         self,
@@ -92,7 +88,7 @@ class Runner:
         first = jobs[0]
         lora = None
         if first.train_id:
-            trained = _read(self.train_dir / first.train_id / "resultado.json")
+            trained = json.loads((self.train_dir / first.train_id / "resultado.json").read_text(encoding="utf-8"))
             lora = self.train_dir / first.train_id / trained["checkpoints"][str(first.epoch)]
         requests = tuple(
             GenRequest(job, self.pilot.prompt(job),
