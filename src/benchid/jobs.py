@@ -46,5 +46,9 @@ class GenJob:
         return stable_id(self)
 
     @property
+    def image_seed(self) -> int:
+        return self.seed + self.repeat
+
+    @property
     def config_key(self) -> str:
         return f"{self.arm}:{self.train_id}:{self.epoch}" if self.train_id else self.arm

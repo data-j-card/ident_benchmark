@@ -128,3 +128,13 @@ def test_images_a_batch_did_write_are_kept_and_the_missing_one_is_reported(pilot
     backend = RecordingBackend()
     runner(pilot, tmp_path, backend).run(phase)
     assert [len(b.requests) for b in backend.batches] == [1]
+
+
+def test_repeats_of_a_native_job_are_different_images(pilot, tmp_path):
+    r = runner(pilot, tmp_path)
+    r.run(pilot.phase("nativos"))
+    gens = pilot.phase("nativos").gens
+    first, second = (next(j for j in gens if j.repeat == k) for k in (0, 1))
+    assert replace(first, repeat=1) == second
+    pixels = [(tmp_path / "imagenes" / f"{j.id}.png").read_bytes() for j in (first, second)]
+    assert pixels[0] != pixels[1]

@@ -12,7 +12,7 @@ from pathlib import Path
 from benchid.arms import ARMS, Model
 from benchid.backends import GenBatch, GenResult, TrainItem, TrainResult
 from benchid.hub import Pinned, download_argv, offline_env, pin_main, pinned_for, weight_path
-from benchid.jobs import GenJob, TrainSpec
+from benchid.jobs import TrainSpec
 from benchid.paths import CONFIGS, REPO
 from benchid.plan import Pilot, Weight
 
@@ -82,10 +82,6 @@ def flags(table: dict) -> Argv:
         else:
             argv += [f"--{key}", str(value)]
     return argv
-
-
-def image_seed(job: GenJob) -> int:
-    return job.seed + job.repeat
 
 
 def checkpoints(folder: Path, epochs: int) -> dict[int, Path]:
@@ -162,11 +158,11 @@ class Qwen:
             first = work / f"{r.job.id}{r.refs[0].suffix}"
             copies[first] = r.refs[0]
             controls = (first, *r.refs[1:])
-            parts = [r.prompt, *(f"--ci {c}" for c in controls), f"--d {image_seed(r.job)}"]
+            parts = [r.prompt, *(f"--ci {c}" for c in controls), f"--d {r.job.image_seed}"]
             if any(" --" in str(p) or "\n" in str(p) for p in (r.prompt, *controls)):
                 raise ValueError(f"{r.job.id}: prompt or path breaks musubi's --from_file line syntax")
             lines.append(" ".join(parts))
-            outputs[r.out] = (saved, f"*_{image_seed(r.job)}__{r.job.id}_000.png")
+            outputs[r.out] = (saved, f"*_{r.job.image_seed}__{r.job.id}_000.png")
         lora = ["--lora_weight", str(batch.lora), "--lora_multiplier", str(g["multiplicador_lora"])] if batch.lora else []
         argv = [
             pod.python, pod.script("qwen_image_generate_image.py"),
@@ -210,7 +206,7 @@ class HiDream:
             "argv": ["--dit", self.s.weight("hidream", "dit"), "--model_type", self.g["variante"],
                      "--image_size", str(height), str(width), "--infer_steps", str(self.g["pasos"]),
                      "--guidance_scale", str(self.g["guia"]), "--flow_shift", str(self.g["desplazamiento"]), *lora],
-            "requests": [{"prompt": r.prompt, "ref_images": [str(p) for p in r.refs], "seed": image_seed(r.job),
+            "requests": [{"prompt": r.prompt, "ref_images": [str(p) for p in r.refs], "seed": r.job.image_seed,
                           "save_path": str(r.out)} for r in batch.requests],
         }
         path = work / "peticiones.json"
