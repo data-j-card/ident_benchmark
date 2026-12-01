@@ -44,7 +44,7 @@ def test_verify_accepts_the_pinned_files(tmp_path):
 def test_verify_rejects_a_tampered_file(tmp_path):
     snapshot = snapshot_of(tmp_path, {"config.json": b"{}", "pytorch_model.bin": b"weights"})
     (tmp_path / "pytorch_model.bin").write_bytes(b"other weights")
-    with pytest.raises(ValueError, match="pytorch_model.bin"):
+    with pytest.raises(ValueError, match=r"pytorch_model\.bin"):
         verify(snapshot)
 
 

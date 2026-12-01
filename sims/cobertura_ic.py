@@ -77,8 +77,8 @@ def main():
                 for name, (lo, hi) in intervals(rng, lora, ref).items():
                     hits[name] = hits.get(name, 0) + (lo <= DELTA <= hi)
                     widths.setdefault(name, []).append(hi - lo)
-            for name in hits:
-                cov = hits[name] / REPS
+            for name, hit in hits.items():
+                cov = hit / REPS
                 mc_se = np.sqrt(cov * (1 - cov) / REPS)
                 rows.append(
                     {
