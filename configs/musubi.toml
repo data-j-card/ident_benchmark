@@ -1,0 +1,99 @@
+[pod]
+musubi = "/workspace/musubi-tuner"
+python = "/workspace/musubi-tuner/.venv/bin/python"
+accelerate = "/workspace/musubi-tuner/.venv/bin/accelerate"
+hf = "/workspace/musubi-tuner/.venv/bin/hf"
+hub = "/workspace/hub"
+
+[lanzador]
+num_cpu_threads_per_process = 1
+mixed_precision = "bf16"
+
+[qwen.cache_latentes]
+model_version = "edit-2511"
+
+[qwen.cache_texto]
+batch_size = 1
+model_version = "edit-2511"
+
+[qwen.entrenamiento]
+model_version = "edit-2511"
+sdpa = true
+mixed_precision = "bf16"
+timestep_sampling = "shift"
+weighting_scheme = "none"
+discrete_flow_shift = 2.2
+optimizer_type = "adamw8bit"
+gradient_checkpointing = true
+max_data_loader_n_workers = 2
+persistent_data_loader_workers = true
+network_module = "networks.lora_qwen_image"
+save_every_n_epochs = 1
+
+[qwen.generacion]
+model_version = "edit-2511"
+resize_control_to_official_size = true
+attn_mode = "sdpa"
+output_type = "images"
+append_original_name = true
+
+[hidream.cache_pixeles]
+batch_size = 1
+
+[hidream.cache_texto]
+batch_size = 16
+
+[hidream.entrenamiento]
+task = "t2i"
+mixed_precision = "bf16"
+timestep_sampling = "uniform"
+weighting_scheme = "none"
+noise_scale_start = 8.0
+noise_scale_end = 8.0
+noise_clip_std = 0.0
+optimizer_type = "adamw8bit"
+gradient_checkpointing = true
+skip_t2i_visual_dummy = true
+network_module = "networks.lora_hidream_o1"
+save_every_n_epochs = 1
+
+[[hub.qwen]]
+repo = "Qwen/Qwen-Image"
+revision = "75e0b4be04f60ec59a75f475837eced720f823b6"
+
+[hub.qwen.sha256]
+"tokenizer/added_tokens.json" = "58b54bbe36fc752f79a24a271ef66a0a0830054b4dfad94bde757d851968060b"
+"tokenizer/chat_template.jinja" = "44d5f08f3f72b837eaad09f13a54c1f9f4eb58d75240334548b7fd52a5437fa5"
+"tokenizer/merges.txt" = "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+"tokenizer/special_tokens_map.json" = "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+"tokenizer/tokenizer_config.json" = "0a04a9d7d4a62b28482bdfe726c122756de85714fb64166ace92ae75b8f57614"
+"tokenizer/vocab.json" = "87a257b04b17642a0688c98cd1df89c398bda4fee532d6f88b38a659ecb4ac8d"
+
+[[hub.qwen]]
+repo = "Qwen/Qwen-Image-Edit"
+revision = "ac7f9318f633fc4b5778c59367c8128225f1e3de"
+
+[hub.qwen.sha256]
+"processor/added_tokens.json" = "58b54bbe36fc752f79a24a271ef66a0a0830054b4dfad94bde757d851968060b"
+"processor/chat_template.jinja" = "a0bc6f6fc7a29a80017a433e8f03a1cc1236e838a944a2d034295a60c4f2fddb"
+"processor/merges.txt" = "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+"processor/preprocessor_config.json" = "9ff8a240516e4ef986717597bb2c5fff3e4d4c0951d02b7dee949ceb369b5b03"
+"processor/special_tokens_map.json" = "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+"processor/tokenizer.json" = "9c5ae00e602b8860cbd784ba82a8aa14e8feecec692e7076590d014d7b7fdafa"
+"processor/tokenizer_config.json" = "1b20115c83f30580a8c0fc330f47fad9222dccd4f739fe2d48e62ee93d28ac19"
+"processor/video_preprocessor_config.json" = "d4397fb8765d3fb56db022e5a14ce58dbcc144093c49ea1ab96787fb7951facb"
+"processor/vocab.json" = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+
+[[hub.hidream]]
+repo = "HiDream-ai/HiDream-O1-Image"
+revision = "0b0901d99f200389e138c61946af1185f5f49a13"
+
+[hub.hidream.sha256]
+"chat_template.json" = "5c72a170d2a4a1a3bc5adad2e689ae28138a9700e5b8c96c0266331e86c0acce"
+"config.json" = "5cd452860dc1e9c29dd71cc3cef7f39b338b7a40793f7a260655c2d3568f3661"
+"merges.txt" = "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+"preprocessor_config.json" = "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+"tokenizer.json" = "a14b1a1a5f4d16de13dc773daf791bc701216f3361a2ab6530b08228950ad85f"
+"tokenizer_config.json" = "23941c0283a942b4711c381a3b73689680b8dddc338f28fdb49fcfcd548ced2a"
+"video_preprocessor_config.json" = "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13"
+"vocab.json" = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
