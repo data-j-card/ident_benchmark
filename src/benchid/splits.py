@@ -53,6 +53,16 @@ def split_by_angle(identity: str, photos: list[str]) -> Split:
     return Split(identity, tuple(by_tag[t] for t in INPUT_VIEWS), gallery)
 
 
+def tufts_photos(identity: str) -> list[str]:
+    return [f"{identity}/TD_RGB_E_{k}.jpg" for k in range(1, 6)] + [
+        f"{identity}/TD_RGB_A_{r}_{c}.jpg" for r in range(1, 5) for c in range(9)
+    ]
+
+
+def tufts_split(identity: str) -> Split:
+    return split_by_angle(identity, tufts_photos(identity))
+
+
 def references(split: Split, r: int) -> tuple[str, ...]:
     if not 0 < r <= len(split.inputs):
         raise ValueError(f"{split.identity}: need 0 < r <= {len(split.inputs)}")

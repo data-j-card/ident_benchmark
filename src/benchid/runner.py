@@ -10,6 +10,7 @@ from benchid.captions import training_text
 from benchid.cost import usd_from_gpu_seconds
 from benchid.jobs import GenJob, TrainSpec
 from benchid.plan import Phase, Pilot
+from benchid.records import write_json
 from benchid.splits import Split
 
 
@@ -19,12 +20,6 @@ class BudgetExhausted(RuntimeError):
 
 class MissingImages(RuntimeError):
     pass
-
-
-def write_json(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _read(path: Path) -> dict | None:
