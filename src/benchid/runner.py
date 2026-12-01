@@ -50,10 +50,10 @@ class Runner:
     def spent_usd(self) -> float:
         records = [*self.train_dir.glob("*/resultado.json"), *self.image_dir.glob("*.json")]
         seconds = sum(json.loads(p.read_text(encoding="utf-8"))["seconds"] for p in records)
-        return usd_from_gpu_seconds(seconds, self.pilot.raw["usd_por_hora"])
+        return usd_from_gpu_seconds(seconds, self.pilot.usd_per_hour)
 
     def _check_budget(self) -> None:
-        spent, cap = self.spent_usd(), self.pilot.raw["tope_usd"]
+        spent, cap = self.spent_usd(), self.pilot.cap_usd
         if spent >= cap:
             raise BudgetExhausted(f"spent USD {spent:.2f} of a USD {cap} cap")
 

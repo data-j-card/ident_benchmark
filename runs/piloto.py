@@ -33,7 +33,7 @@ def main() -> None:
     backend = BACKENDS[args.backend](pilot)
     runner = Runner(
         pilot, backend, args.salidas, lambda i: split_by_angle(i, tufts_names(i)), args.fotos,
-        Tracker(args.salidas, pilot.raw["usd_por_hora"]),
+        Tracker(args.salidas, pilot.usd_per_hour),
     )
     try:
         for name in args.fases:
