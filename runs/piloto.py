@@ -2,12 +2,17 @@ import argparse
 from pathlib import Path
 
 from benchid.backends import FakeBackend, TuftsBackend
+from benchid.musubi import MusubiBackend, Settings
 from benchid.plan import Pilot
 from benchid.runner import BudgetExhausted, Runner
 from benchid.splits import split_by_angle
 from benchid.tracking import Tracker
 
-BACKENDS = {"falso": FakeBackend, "tufts": TuftsBackend}
+BACKENDS = {
+    "falso": lambda pilot: FakeBackend(),
+    "tufts": lambda pilot: TuftsBackend(),
+    "musubi": lambda pilot: MusubiBackend(Settings.load(pilot)),
+}
 
 
 def tufts_names(identity: str) -> list[str]:
@@ -25,7 +30,7 @@ def main() -> None:
     args = parser.parse_args()
 
     pilot = Pilot.load()
-    backend = BACKENDS[args.backend]()
+    backend = BACKENDS[args.backend](pilot)
     runner = Runner(
         pilot, backend, args.salidas, lambda i: split_by_angle(i, tufts_names(i)), args.fotos,
         Tracker(args.salidas, pilot.raw["usd_por_hora"]),
