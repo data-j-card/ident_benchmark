@@ -125,6 +125,8 @@ class Judge:
             device_map=cfg.device_map, local_files_only=True,
         )
         tower = self.model.get_vision_tower()
+        if tower is None:
+            raise ValueError(f"{cfg.model.repo}: checkpoint has no vision tower")
         if not tower.is_loaded:
             tower.load_model()
         tower.to(device="cuda", dtype=torch.bfloat16)

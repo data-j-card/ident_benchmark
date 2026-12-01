@@ -1,10 +1,7 @@
 import argparse
 from pathlib import Path
 
-import cv2
-import numpy as np
-
-from benchid.embed import MODEL, Embedder
+from benchid.embed import MODEL, Embedder, decode_bgr
 from benchid.measurement import aggregate, frozen, gallery_anchors, measure_run, read_run
 from benchid.sample import embeddings, usable
 
@@ -16,7 +13,7 @@ def main() -> None:
 
     point = frozen()
     embedder = Embedder()
-    embed = lambda p: embedder(cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR))
+    embed = lambda p: embedder(decode_bgr(p.read_bytes(), str(p)))
     measured = measure_run(args.salidas, embed, gallery_anchors(usable(embeddings())), MODEL)
     print(f"{measured} imagenes medidas en {args.salidas / 'mediciones'}")
     print(f"tau* = {point.tau:.4f} (FAR {point.far:.0e}), techo de sesion {point.ceiling:.4f}")

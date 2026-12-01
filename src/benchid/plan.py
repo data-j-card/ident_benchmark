@@ -3,6 +3,7 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from benchid.arms import ARMS, Model
 from benchid.captions import Variant
@@ -62,7 +63,7 @@ class PhaseConfig:
         unknown = set(cfg) - set(keys)
         if unknown:
             raise ValueError(f"fases.{name}: unknown keys {sorted(unknown)}")
-        values = {keys[k]: tuple(v) if isinstance(v, list) else v for k, v in cfg.items()}
+        values: dict[str, Any] = {keys[k]: tuple(v) if isinstance(v, list) else v for k, v in cfg.items()}
         bad_arms = [a for a in values.get("arms", ()) if a not in ARMS]
         if bad_arms:
             raise ValueError(f"fases.{name}: unknown arms {bad_arms}")
