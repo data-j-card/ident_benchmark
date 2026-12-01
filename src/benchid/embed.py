@@ -19,6 +19,15 @@ class Face:
     embedding: np.ndarray
 
 
+def decode_bgr(data: bytes, name: str) -> np.ndarray:
+    import cv2
+
+    bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise ValueError(f"{name}: not a decodable image")
+    return np.asarray(bgr)
+
+
 class Embedder:
     def __init__(self, providers: tuple[str, ...] = ("CPUExecutionProvider",)):
         from insightface.app import FaceAnalysis

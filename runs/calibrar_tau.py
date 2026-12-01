@@ -67,7 +67,7 @@ def histogram(points: list[dict], scores: Scores, path: Path) -> None:
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6, 4), constrained_layout=True)
-    bins = np.linspace(-0.3, 1.0, 131)
+    bins = np.linspace(-0.3, 1.0, 131).tolist()
     ax.hist(scores.impostor, bins=bins, density=True, alpha=0.6, label="impostores")
     ax.hist(scores.genuine, bins=bins, density=True, alpha=0.6, label="genuinos")
     for p, ls in zip(points, ("--", ":"), strict=True):
@@ -97,7 +97,7 @@ def main() -> None:
         "semilla": SEED,
     }
     (CALIBRACION / "resultado.json").write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
-    np.savez(CALIBRACION / "bootstrap_tau.npz", **boot_taus)
+    np.savez(CALIBRACION / "bootstrap_tau.npz", allow_pickle=False, **boot_taus)
     histogram(points, scores, CALIBRACION / "histogramas.png")
 
 
