@@ -1,8 +1,8 @@
 import json
 import os
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
-from typing import Callable
 
 from benchid.arms import ARMS, arm_references, qwen_training_pairs
 from benchid.backends import Backend, GenBatch, GenRequest, TrainItem

@@ -7,6 +7,7 @@ import numpy as np
 
 MODEL = "antelopev2"
 DET_SIZE = (640, 640)
+MODEL_ROOT = Path.home() / ".insightface" / "models" / MODEL
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ class Embedder:
         return Face(True, float(f.det_score), int(x1 - x0), int(y1 - y0), f.normed_embedding.astype(np.float32))
 
 
-def versions(model_root: Path = Path.home() / ".insightface" / "models" / MODEL) -> dict:
+def versions(model_root: Path = MODEL_ROOT) -> dict:
     import insightface
     import onnxruntime
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from benchid.hub import Pinned, snapshot_dir
+from benchid.hub import snapshot_dir
 from benchid.musubi import HIDREAM_DRIVER, MusubiBackend, Run, Settings
 from benchid.plan import Pilot
 from benchid.runner import Runner
@@ -124,7 +124,7 @@ def test_qwen_training_runs_the_three_musubi_steps_with_the_pinned_weights(pilot
 
 
 def test_qwen_dataset_pairs_each_input_with_three_controls_that_never_include_it(pilot, setup):
-    _, runner, _, photos, out = setup
+    _, runner, _, _, out = setup
     spec = qwen_spec(pilot)
     runner._train("captions", spec)
     folder = out / "entrenamientos" / spec.id
@@ -168,7 +168,7 @@ def test_musubi_runs_offline_against_the_pinned_tokenizer_and_processor(pilot, s
 
 
 def test_qwen_reference_arm_generates_every_image_in_one_call_with_three_controls(pilot, setup):
-    fake, runner, hub, photos, out = setup
+    fake, runner, hub, _, out = setup
     phase = pilot.phase("nativos")
     runner.run(replace(phase, gens=tuple(j for j in phase.gens if j.arm == "qwen_referencias")))
     (call,) = fake.runs("qwen_image_generate_image.py")
@@ -201,7 +201,7 @@ def test_qwen_prompt_lines_carry_the_seed_and_references_of_their_own_job(pilot,
     jobs = tuple(j for j in phase.gens if j.arm == "qwen_referencias")
     runner.run(replace(phase, gens=jobs))
     assert len(lines["text"]) == len(jobs)
-    for job, line in zip(jobs, lines["text"]):
+    for job, line in zip(jobs, lines["text"], strict=True):
         prompt, *opts = line.split(" --")
         assert prompt == pilot.prompt(job)
         controls = [o[3:] for o in opts if o.startswith("ci ")]

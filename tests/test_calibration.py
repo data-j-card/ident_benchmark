@@ -45,7 +45,7 @@ def test_pair_scores_splits_genuine_and_impostor():
     sc = pair_scores(emb, np.array([1, 1, 2]))
     assert sc.genuine.tolist() == [1.0]
     assert sorted(sc.impostor.tolist()) == [0.0, 0.0]
-    assert set(zip(sc.imp_a, sc.imp_b)) == {(1, 2)}
+    assert set(zip(sc.imp_a, sc.imp_b, strict=True)) == {(1, 2)}
 
 
 def test_anchor_scores_keeps_gallery_views_out_of_genuine():
