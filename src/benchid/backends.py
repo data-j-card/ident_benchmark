@@ -1,6 +1,6 @@
 import hashlib
 import zipfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -75,7 +75,7 @@ class FakeBackend:
     def generate(self, batch: GenBatch) -> GenResult:
         width, height = batch.size
         for r in batch.requests:
-            pixels = _rng(replace(r.job, repeat=0).id).integers(0, 256, (height // 8, width // 8, 3), dtype=np.uint8)
+            pixels = _rng(r.job.id).integers(0, 256, (height // 8, width // 8, 3), dtype=np.uint8)
             Image.fromarray(pixels).resize(batch.size, Image.NEAREST).save(r.out, format="PNG")
         return GenResult(seconds=30.0 * len(batch.requests), vram_gb=58.0)
 
