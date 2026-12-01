@@ -82,7 +82,7 @@ def test_all_arms_of_a_scenario_are_judged_on_the_neutral_scenario_text(cfg, tmp
     score_run(tmp_path, judge, cfg, pilot.scenarios)
     texts = {text for _, text in judge.calls}
     assert texts == {"A photograph of a person" + pilot.scenarios["P04"]}
-    assert pilot.raw["token"] not in texts.pop()
+    assert pilot.token not in texts.pop()
 
 
 def test_a_second_run_skips_images_already_judged(cfg, tmp_path):

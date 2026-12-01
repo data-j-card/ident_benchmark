@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -72,7 +73,7 @@ def test_a_lora_image_records_the_checkpoint_it_was_generated_from(pilot, tmp_pa
 
 
 def test_runs_stop_once_the_spend_reaches_the_cap(pilot, tmp_path):
-    capped = Pilot(**{**pilot.__dict__, "raw": {**pilot.raw, "tope_usd": 0.05}})
+    capped = replace(pilot, cap_usd=0.05)
     r = runner(capped, tmp_path)
     with pytest.raises(BudgetExhausted):
         r.run(capped.phase("nativos"))
