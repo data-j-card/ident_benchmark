@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from benchid.hub import Pinned, snapshot_dir
-from benchid.musubi import MusubiBackend, Run, Settings
+from benchid.musubi import HIDREAM_DRIVER, MusubiBackend, Run, Settings
 from benchid.plan import Pilot
 from benchid.runner import Runner
 from benchid.splits import split_by_angle
@@ -49,6 +49,9 @@ class FakeMusubi:
                 opts = dict(p.split(" ", 1) for p in parts[1:])
                 first = Path(next(p.split(" ", 1)[1] for p in parts[1:] if p.startswith("ci ")))
                 (save / f"20261130-120000-000_{opts['d']}__{first.stem}_000.png").write_bytes(b"png")
+        if argv[1] == str(HIDREAM_DRIVER):
+            for request in json.loads(Path(argv[2]).read_text(encoding="utf-8"))["requests"]:
+                Path(request["save_path"]).write_bytes(b"png")
         return Run(10.0, 40.0)
 
     def runs(self, script):
@@ -239,3 +242,83 @@ def test_an_image_musubi_failed_to_save_is_not_recorded_and_the_rest_are(pilot, 
     with pytest.raises(RuntimeError):
         runner.run(replace(phase, gens=tuple(j for j in phase.gens if j.arm == "qwen_referencias")))
     assert len(list((out / "imagenes").glob("*.json"))) == 59
+
+
+HIDREAM_DIT = ("Comfy-Org/HiDream-O1-Image", "7b75f4cd7e757d55d9bd1d30fb40375fb446f38c",
+               "checkpoints/hidream_o1_image_bf16.safetensors")
+
+
+def test_hidream_training_runs_pixel_cache_text_cache_and_full_t2i_lora(pilot, setup):
+    fake, runner, hub, _, out = setup
+    spec = pilot.phase("sonda_hidream").trains[0]
+    runner._train("sonda_hidream", spec)
+    folder = out / "entrenamientos" / spec.id
+    toml = str(folder / "dataset.toml")
+    assert fake.runs("hidream_o1_cache_pixel.py") == [[
+        "py", str(SCRIPTS / "hidream_o1_cache_pixel.py"), "--dataset_config", toml, "--batch_size", "1",
+    ]]
+    assert fake.runs("hidream_o1_cache_text_encoder_outputs.py") == [[
+        "py", str(SCRIPTS / "hidream_o1_cache_text_encoder_outputs.py"), "--dataset_config", toml,
+        "--model_type", "full", "--batch_size", "16",
+    ]]
+    assert fake.runs("hidream_o1_train_network.py") == [[
+        "acc", "launch", "--num_cpu_threads_per_process", "1", "--mixed_precision", "bf16",
+        str(SCRIPTS / "hidream_o1_train_network.py"), "--dit", weight(hub, *HIDREAM_DIT), "--dataset_config", toml,
+        "--model_type", "full", "--task", "t2i", "--mixed_precision", "bf16", "--timestep_sampling", "uniform",
+        "--weighting_scheme", "none", "--noise_scale_start", "8.0", "--noise_scale_end", "8.0",
+        "--noise_clip_std", "0.0", "--optimizer_type", "adamw8bit", "--gradient_checkpointing",
+        "--skip_t2i_visual_dummy", "--network_module", "networks.lora_hidream_o1", "--save_every_n_epochs", "1",
+        "--learning_rate", "5e-05", "--network_dim", "16", "--max_train_epochs", "16", "--seed", "42",
+        "--output_dir", str(folder), "--output_name", "lora",
+    ]]
+    rows = [json.loads(line) for line in (folder / "datos.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 5 and all(set(r) == {"image_path", "caption"} for r in rows)
+    assert {r["caption"] for r in rows} == {"a photo of ohwx person"}
+    dataset = tomllib.loads((folder / "dataset.toml").read_text(encoding="utf-8"))
+    assert dataset["general"] == {"resolution": [1024, 1024], "enable_bucket": True}
+    assert "control_resolution" not in dataset["datasets"][0]
+    hub_ref = hub / "models--HiDream-ai--HiDream-O1-Image" / "refs" / "main"
+    assert hub_ref.read_text() == "0b0901d99f200389e138c61946af1185f5f49a13"
+
+
+def capture_driver(runner, fake):
+    batches = []
+
+    def run(argv, cwd, env):
+        if argv[1] == str(HIDREAM_DRIVER):
+            assert argv[0] == "py" and len(argv) == 3
+            batches.append(json.loads(Path(argv[2]).read_text(encoding="utf-8")))
+        return fake(argv, cwd, env)
+
+    runner.backend.execute = run
+    return batches
+
+
+def test_hidream_reference_arm_sends_every_image_to_one_driver_call_with_e1_only(pilot, setup):
+    fake, runner, hub, photos, out = setup
+    batches = capture_driver(runner, fake)
+    phase = pilot.phase("nativos")
+    jobs = tuple(j for j in phase.gens if j.arm == "hidream_referencias")
+    runner.run(replace(phase, gens=jobs))
+    (batch,) = batches
+    assert batch["argv"] == ["--dit", weight(hub, *HIDREAM_DIT), "--model_type", "full", "--image_size", "1248", "832",
+                             "--infer_steps", "50", "--guidance_scale", "5.0", "--flow_shift", "3.0"]
+    assert [r["seed"] for r in batch["requests"]] == [42 + j.repeat for j in jobs]
+    assert [r["ref_images"] for r in batch["requests"]] == [[str(photos / j.identity / "TD_RGB_E_1.jpg")] for j in jobs]
+    assert [r["prompt"] for r in batch["requests"]] == [pilot.prompt(j) for j in jobs]
+    assert len(list((out / "imagenes").glob("*.png"))) == len(jobs) == 60
+
+
+def test_hidream_lora_arm_is_text_only_and_loads_its_epoch_checkpoint(pilot, setup):
+    fake, runner, hub, _, out = setup
+    batches = capture_driver(runner, fake)
+    phase = pilot.phase("sonda_hidream")
+    runner.run(phase)
+    (batch,) = batches
+    folder = out / "entrenamientos" / phase.trains[0].id
+    assert batch["argv"][-4:] == ["--lora_weight", str(folder / "lora.safetensors"), "--lora_multiplier", "1.0"]
+    assert batch["argv"][:-4] == ["--dit", weight(hub, *HIDREAM_DIT), "--model_type", "full", "--image_size", "1248",
+                                  "832", "--infer_steps", "50", "--guidance_scale", "5.0", "--flow_shift", "3.0"]
+    assert all(r["ref_images"] == [] for r in batch["requests"])
+    assert {Path(r["save_path"]).name for r in batch["requests"]} == {f"{j.id}.tmp.png" for j in phase.gens}
+    assert len(list((out / "imagenes").glob("*.png"))) == 10
