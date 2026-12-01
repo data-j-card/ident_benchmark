@@ -5,7 +5,7 @@ from benchid.backends import FakeBackend, TuftsBackend
 from benchid.musubi import MusubiBackend, Settings
 from benchid.plan import Pilot
 from benchid.runner import BudgetExhausted, Runner
-from benchid.splits import split_by_angle
+from benchid.splits import tufts_split
 from benchid.tracking import Tracker
 
 BACKENDS = {
@@ -13,12 +13,6 @@ BACKENDS = {
     "tufts": lambda pilot: TuftsBackend(),
     "musubi": lambda pilot: MusubiBackend(Settings.load(pilot)),
 }
-
-
-def tufts_names(identity: str) -> list[str]:
-    return [f"{identity}/TD_RGB_E_{k}.jpg" for k in range(1, 6)] + [
-        f"{identity}/TD_RGB_A_{r}_{c}.jpg" for r in range(1, 5) for c in range(9)
-    ]
 
 
 def main() -> None:
@@ -32,7 +26,7 @@ def main() -> None:
     pilot = Pilot.load()
     backend = BACKENDS[args.backend](pilot)
     runner = Runner(
-        pilot, backend, args.salidas, lambda i: split_by_angle(i, tufts_names(i)), args.fotos,
+        pilot, backend, args.salidas, tufts_split, args.fotos,
         Tracker(args.salidas, pilot.usd_per_hour),
     )
     try:

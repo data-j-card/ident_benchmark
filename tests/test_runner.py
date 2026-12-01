@@ -6,13 +6,7 @@ import pytest
 from benchid.backends import FakeBackend
 from benchid.plan import Pilot
 from benchid.runner import BudgetExhausted, MissingImages, Runner
-from benchid.splits import split_by_angle
-
-
-def names(identity):
-    return [f"{identity}/TD_RGB_E_{k}.jpg" for k in range(1, 6)] + [
-        f"{identity}/TD_RGB_A_{r}_{c}.jpg" for r in range(1, 5) for c in range(9)
-    ]
+from benchid.splits import tufts_split
 
 
 @pytest.fixture
@@ -30,7 +24,7 @@ class RecordingBackend(FakeBackend):
 
 
 def runner(pilot, tmp_path, backend=None):
-    return Runner(pilot, backend or FakeBackend(), tmp_path, lambda i: split_by_angle(i, names(i)), tmp_path / "fotos")
+    return Runner(pilot, backend or FakeBackend(), tmp_path, tufts_split, tmp_path / "fotos")
 
 
 def test_native_phase_covers_both_reference_arms_for_every_development_identity_and_scenario(pilot):
