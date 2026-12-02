@@ -1,7 +1,7 @@
 import json
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -43,8 +43,16 @@ class Phase:
 @dataclass(frozen=True)
 class TrainBase:
     rank: int
-    lr: float
+    lr: dict[Model, float]
     epochs: int
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, list):
+        return tuple(value)
+    if isinstance(value, dict):
+        return {k: _freeze(v) for k, v in value.items()}
+    return value
 
 
 @dataclass(frozen=True)
@@ -54,7 +62,7 @@ class PhaseConfig:
     epochs: tuple[int, ...] | None = None
     caption: Variant | None = None
     ranks: tuple[int, ...] = ()
-    rates: tuple[float, ...] = ()
+    rates: dict[Model, tuple[float, ...]] = field(default_factory=dict)
 
     @classmethod
     def parse(cls, name: str, cfg: dict) -> "PhaseConfig":
@@ -63,7 +71,7 @@ class PhaseConfig:
         unknown = set(cfg) - set(keys)
         if unknown:
             raise ValueError(f"fases.{name}: unknown keys {sorted(unknown)}")
-        values: dict[str, Any] = {keys[k]: tuple(v) if isinstance(v, list) else v for k, v in cfg.items()}
+        values: dict[str, Any] = {keys[k]: _freeze(v) for k, v in cfg.items()}
         bad_arms = [a for a in values.get("arms", ()) if a not in ARMS]
         if bad_arms:
             raise ValueError(f"fases.{name}: unknown arms {bad_arms}")
@@ -153,16 +161,16 @@ class Pilot:
         if name == "nativos":
             return ()
         if name == "sonda_hidream":
-            return tuple(spec("hidream", i, "A", base.rank, base.lr) for i in ids)
+            return tuple(spec("hidream", i, "A", base.rank, base.lr["hidream"]) for i in ids)
         if name == "captions":
             return tuple(
-                spec(m, i, c, base.rank, base.lr) for m in MODELS for i in ids for c in ("A", "B")
+                spec(m, i, c, base.rank, base.lr[m]) for m in MODELS for i in ids for c in ("A", "B")
             )
         if name == "hiper":
             if cfg.caption is None:
                 raise ValueError("fases.hiper.caption is unset: choose it from the captions phase first")
             return tuple(
                 spec(m, i, cfg.caption, r, lr)
-                for m in MODELS for i in ids for r in cfg.ranks for lr in cfg.rates
+                for m in MODELS for i in ids for r in cfg.ranks for lr in cfg.rates[m]
             )
         raise ValueError(f"unknown phase {name!r}")

@@ -1,4 +1,5 @@
 import shutil
+from dataclasses import replace
 
 import pytest
 
@@ -33,3 +34,12 @@ def test_a_misspelled_phase_key_fails_when_the_config_loads(tmp_path):
                     encoding="utf-8")
     with pytest.raises(ValueError, match="epocas_evaluada"):
         Pilot.load(tmp_path)
+
+
+def test_each_model_trains_with_its_own_recommended_learning_rate():
+    pilot = Pilot.load()
+    rates = {(t.model, t.lr) for t in pilot.phase("captions").trains}
+    assert rates == {("qwen", 5e-5), ("hidream", 4e-5)}
+    hiper = replace(pilot, phases={**pilot.phases, "hiper": replace(pilot.phases["hiper"], caption="A")})
+    grid = {(t.model, t.lr) for t in hiper.phase("hiper").trains}
+    assert grid == {("qwen", 5e-5), ("qwen", 1e-4), ("hidream", 4e-5), ("hidream", 1e-4)}
