@@ -262,7 +262,7 @@ def test_hidream_training_runs_pixel_cache_text_cache_and_full_t2i_lora(pilot, s
         "--weighting_scheme", "none", "--noise_scale_start", "8.0", "--noise_scale_end", "8.0",
         "--noise_clip_std", "0.0", "--optimizer_type", "adamw8bit", "--gradient_checkpointing",
         "--skip_t2i_visual_dummy", "--network_module", "networks.lora_hidream_o1", "--save_every_n_epochs", "1",
-        "--learning_rate", "5e-05", "--network_dim", "16", "--max_train_epochs", "16", "--seed", "42",
+        "--learning_rate", "4e-05", "--network_dim", "16", "--max_train_epochs", "16", "--seed", "42",
         "--output_dir", str(folder), "--output_name", "lora",
     ]]
     rows = [json.loads(line) for line in (folder / "datos.jsonl").read_text(encoding="utf-8").splitlines()]
