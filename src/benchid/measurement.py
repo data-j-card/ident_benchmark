@@ -20,13 +20,18 @@ class Frozen:
     far: float
     tau: float
     ceiling: float
+    control_fraction: float
+
+    @property
+    def control(self) -> float:
+        return self.tau + self.control_fraction * (self.ceiling - self.tau)
 
 
 def frozen(configs: Path = CONFIGS, result: Path = CALIBRACION / "resultado.json") -> Frozen:
-    far = tomllib.loads((configs / "medicion.toml").read_text(encoding="utf-8"))["far"]
+    cfg = tomllib.loads((configs / "medicion.toml").read_text(encoding="utf-8"))
     raw = json.loads(result.read_text(encoding="utf-8"))
-    (tau,) = [p["tau"] for p in raw["puntos"] if p["alpha"] == far]
-    return Frozen(far, tau, raw["techo_de_sesion"]["media"])
+    (tau,) = [p["tau"] for p in raw["puntos"] if p["alpha"] == cfg["far"]]
+    return Frozen(cfg["far"], tau, raw["techo_de_sesion"]["media"], cfg["fraccion_control"])
 
 
 def gallery_anchors(d: dict[str, np.ndarray]) -> dict[int, np.ndarray]:
