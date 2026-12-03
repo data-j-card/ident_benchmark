@@ -91,6 +91,7 @@ class Pilot:
     training_data: dict
     generation: dict
     scenarios: dict[str, str]
+    families: dict[str, str]
     subjects: dict[str, str]
     train_subjects: dict[str, str]
     development: tuple[str, ...]
@@ -116,6 +117,7 @@ class Pilot:
             training_data=raw["datos_entrenamiento"],
             generation=raw["generacion"],
             scenarios={s["id"]: s["texto"] for s in prompts["escenario"]},
+            families={s["id"]: s["encuadre"] for s in prompts["escenario"]},
             subjects=fill(prompts["sujeto"]),
             train_subjects=fill(prompts["entrenamiento"]),
             development=tuple(str(i) for i in ids["desarrollo"]),
