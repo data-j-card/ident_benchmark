@@ -10,6 +10,7 @@ from PIL import Image
 from benchid.embed import decode_bgr
 from benchid.jobs import GenJob, TrainSpec
 from benchid.paths import TUFTS
+from benchid.splits import tufts_zips
 
 
 @dataclass(frozen=True)
@@ -86,10 +87,7 @@ class TuftsBackend(FakeBackend):
     photo = "TD_RGB_E_1.jpg"
 
     def __init__(self, root: Path = TUFTS):
-        self.zips = {}
-        for z in sorted(root.glob("*/TD_RGB_*.zip")):
-            with zipfile.ZipFile(z) as zf:
-                self.zips.update(dict.fromkeys(zf.namelist(), z))
+        self.zips = tufts_zips(root)
 
     def generate(self, batch: GenBatch) -> GenResult:
         import cv2
