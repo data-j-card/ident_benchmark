@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from benchid.calibration import anchor_inputs
+from benchid.embed import decode_bgr
 from benchid.identity import anchor
 from benchid.paths import RESULTADOS, TUFTS
 from benchid.sample import bank_ids, embeddings, excluded_ids, usable
@@ -28,7 +29,7 @@ def read_photos(bank: set[int]):
 def photo_stats(bank: set[int]) -> list[dict]:
     rows = []
     for name, raw in read_photos(bank):
-        bgr = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        bgr = decode_bgr(raw, name)
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
         rows.append({
             "photo": name, "identity": int(name.split("/")[0]), "view": view(name).tag,
@@ -48,7 +49,7 @@ def ages(bank: set[int]) -> dict[int, int]:
     found = {}
     for name, raw in read_photos(bank):
         if name.endswith("TD_RGB_E_1.jpg"):
-            faces = app.get(cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR))
+            faces = app.get(decode_bgr(raw, name))
             if faces:
                 found[int(name.split("/")[0])] = int(max(faces, key=lambda f: f.det_score).age)
     return found
@@ -102,19 +103,19 @@ def detection_profile(d: dict, rows: list[dict]) -> dict:
     for v in groups:
         m = views == v
         det = d["detected"][m]
-        scale = np.array([h / height[p] for p, h, ok in zip(d["photo"][m], d["box_h"][m], det) if ok])
+        scale = np.array([h / height[p] for p, h, ok in zip(d["photo"][m], d["box_h"][m], det, strict=True) if ok])
         out[v] = {"fotos": int(m.sum()), "detectadas": int(det.sum()),
                   "confianza": summary(d["det_score"][m][det]) if det.any() else None,
                   "alto_rostro_sobre_alto_imagen": summary(scale) if len(scale) else None}
     failed = [str(p) for p in d["photo"][~d["detected"]]]
-    lowest = sorted(((float(s), str(p)) for p, s, ok in zip(d["photo"], d["det_score"], d["detected"]) if ok))[:5]
+    lowest = sorted(((float(s), str(p)) for p, s, ok in zip(d["photo"], d["det_score"], d["detected"], strict=True) if ok))[:5]
     return {"por_vista": out, "sin_deteccion": failed, "confianza_mas_baja": lowest}
 
 
 def same_person(d: dict) -> dict:
     views = [view(p) for p in d["photo"]]
     is_e = np.array([v.tag[0] == "E" for v in views])
-    ids = sorted(set(int(i) for i in d["identity"]))
+    ids = sorted({int(i) for i in d["identity"]})
     a_e = {i: anchor(d["embedding"][is_e & (d["identity"] == i)]) for i in ids}
     a_a = {i: anchor(d["embedding"][~is_e & (d["identity"] == i)]) for i in ids}
     own = {i: float(a_e[i] @ a_a[i]) for i in ids}
