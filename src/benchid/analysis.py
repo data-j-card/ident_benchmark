@@ -1,4 +1,5 @@
 import json
+import math
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -9,7 +10,6 @@ import numpy as np
 from scipy import stats
 
 from benchid.arms import ARMS, Model
-from benchid.cost import CostInputs, break_even_n, usd_from_gpu_seconds
 from benchid.jobs import GenJob
 from benchid.stats import (
     Estimate,
@@ -178,13 +178,20 @@ def clustering(images: list[Image]) -> Clustering:
 
 
 @dataclass(frozen=True)
-class Cost:
-    train_seconds: float
-    gen_seconds_lora: float
-    gen_seconds_ref: float
-    break_even_images: float
-    usd_per_accepted_lora: float
-    usd_per_accepted_ref: float
+class PlanePoint:
+    identity: str
+    gpu_seconds: float
+    images: int
+    accepted: int
+    fidelity: float | None
+
+
+@dataclass(frozen=True)
+class ArmCost:
+    points: tuple[PlanePoint, ...]
+    seconds_per_image: float
+    match_rate: float
+    seconds_per_accepted: float
 
 
 def _mean_of_identity_means(values: Iterable[tuple[str, float]]) -> float:
@@ -194,15 +201,20 @@ def _mean_of_identity_means(values: Iterable[tuple[str, float]]) -> float:
     return float(np.mean([np.mean(v) for v in groups.values()]))
 
 
-def cost(lora: list[Image], ref: list[Image], trainings: list[Training], tau: float, usd_per_hour: float) -> Cost:
-    c = CostInputs(
-        _mean_of_identity_means((t.identity, t.seconds) for t in trainings),
-        _mean_of_identity_means((im.identity, im.seconds) for im in lora),
-        _mean_of_identity_means((im.identity, im.seconds) for im in ref),
-    )
-    accepted = lambda ims, seconds: usd_from_gpu_seconds(seconds, usd_per_hour) / arm_rate(ims, tau)
-    return Cost(c.train_cost, c.gen_cost_lora, c.gen_cost_ref, break_even_n(c),
-                accepted(lora, c.gen_cost_lora), accepted(ref, c.gen_cost_ref))
+def cost_plane(images: list[Image], trainings: list[Training], tau: float) -> ArmCost:
+    trained: dict[str, float] = defaultdict(float)
+    for t in trainings:
+        trained[t.identity] += t.seconds
+    points = []
+    for identity, ims in sorted(_group(images, lambda im: im.identity).items(), key=lambda kv: int(kv[0])):
+        faces = [im.s_id for im in ims if im.s_id is not None]
+        points.append(PlanePoint(
+            identity, trained[identity] + sum(im.seconds for im in ims), len(ims),
+            sum(s >= tau for s in faces), float(np.mean(faces)) if faces else None,
+        ))
+    per_image = float(np.mean([p.gpu_seconds / p.images for p in points]))
+    rate = arm_rate(images, tau)
+    return ArmCost(tuple(points), per_image, rate, per_image / rate if rate else math.inf)
 
 
 @dataclass(frozen=True)

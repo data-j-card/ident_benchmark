@@ -8,7 +8,7 @@ from benchid.analysis import (
     arm_rate,
     candidates,
     clustering,
-    cost,
+    cost_plane,
     detectable_effect,
     detection,
     difference_sd,
@@ -52,8 +52,11 @@ def main() -> None:
                 fam: similarity_effect([im for im in lora if im.family == fam], [im for im in ref if im.family == fam])
                 for fam in sorted({im.family for im in lora})
             }
-            arm_cost = cost(lora, ref, [t for t in trainings if t.model == model and t.variant == variant],
-                            point.tau, pilot.usd_per_hour)
+            costs = {
+                "lora": cost_plane(lora, [t for t in trainings if t.model == model and t.variant == variant],
+                                   point.tau),
+                "referencias": cost_plane(ref, [], point.tau),
+            }
             sd = difference_sd(sim)
             print(f"\n{model} | LoRA {variant} frente a referencias | {sim.t.n_identities} identidades")
             print(f"  Delta s_id   t: {ci(sim.t)}   bootstrap: {ci(sim.bootstrap)}   celdas fuera {sim.dropped_cells}")
@@ -65,16 +68,17 @@ def main() -> None:
                       f"  ICC={clu.icc:.3f} [{clu.low:.3f}; {clu.high:.3f}] efecto de diseno {clu.design_effect:.2f}")
             for fam, eff in families.items():
                 print(f"  familia {fam:<16} Delta s_id {ci(eff.t)}")
-            print(f"  costo s: entrenar {arm_cost.train_seconds:.0f}, imagen lora {arm_cost.gen_seconds_lora:.1f}, "
-                  f"imagen ref {arm_cost.gen_seconds_ref:.1f}, n* = {arm_cost.break_even_images:.1f}; "
-                  f"USD por imagen aceptada lora {arm_cost.usd_per_accepted_lora:.4f}, "
-                  f"ref {arm_cost.usd_per_accepted_ref:.4f}")
+            for arm, c in costs.items():
+                plane = " ".join(f"{p.identity}:({p.gpu_seconds / max(p.accepted, 1):.0f}s, {p.fidelity:.3f})"
+                                 if p.fidelity is not None else f"{p.identity}:(sin rostro)" for p in c.points)
+                print(f"  costo {arm:<12} {c.seconds_per_image:.1f} s GPU por imagen, "
+                      f"{c.seconds_per_accepted:.1f} s por imagen sobre tau* | plano {plane}")
             if sd is not None:
                 print(f"  efecto minimo detectable (80 %): G=30 {detectable_effect(sd, 30):.4f}, "
                       f"G=50 {detectable_effect(sd, 50):.4f}")
             report["brazos"].append({"modelo": model, "variante": variant, "similitud": asdict(sim),
                                      "tasa": asdict(rate), "familias": {f: asdict(e) for f, e in families.items()},
-                                     "costo": asdict(arm_cost), "sd_diferencias": sd})
+                                     "costo": {a: asdict(c) for a, c in costs.items()}, "sd_diferencias": sd})
 
     print("\nseleccion del LoRA (orden: control positivo, piso de adherencia, s_id)")
     selection = candidates(images, point.control, args.margen)
