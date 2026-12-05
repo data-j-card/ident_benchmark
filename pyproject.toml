@@ -49,5 +49,6 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 include = ["src/benchid", "runs", "sims", "tests"]
 exclude = ["src/clip_t5", "runs/hidream_lotes.py"]
 typeCheckingMode = "basic"
+reportMissingImports = "warning"
 venvPath = "."
 venv = ".venv"
