@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: instalar
+        run: pip install -e ".[dev,piloto]" "opencv-python-headless==5.0.0.93"
+      - name: ruff
+        run: ruff check .
+      - name: pyright
+        run: pyright --pythonpath "$(which python)"
+      - name: pytest
+        run: pytest -o addopts="" -q -rs
