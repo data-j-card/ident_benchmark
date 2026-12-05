@@ -1,0 +1,13 @@
+imagen = "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"
+gpus = ["NVIDIA A100 80GB PCIe", "NVIDIA A100-SXM4-80GB", "NVIDIA H100 80GB HBM3"]
+nube = "SECURE"
+disco_gb = 250
+horas_maximas = 6
+raiz = "/workspace"
+minutos_entre_descargas = 10
+minutos_de_arranque = 20
+llave_ssh = "~/.ssh/id_ed25519"
+huggingface_hub = "huggingface-hub==1.32.0"
+torch = ["torch==2.8.0", "torchvision==0.23.0"]
+indice_torch = "https://download.pytorch.org/whl/cu128"
+descargas_simultaneas = 4
