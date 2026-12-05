@@ -8,7 +8,7 @@ from benchid.analysis import (
     Image,
     Training,
     candidates,
-    cost,
+    cost_plane,
     load_run,
     match_rate_effect,
     pair,
@@ -60,13 +60,15 @@ def test_the_reference_arm_is_paired_only_on_the_identities_the_lora_covers():
     assert len(lora) == 1
 
 
-def test_break_even_and_cost_per_accepted_image_follow_the_cost_lines():
+def test_gpu_time_per_image_over_tau_charges_the_training_to_its_identity():
     lora = [im("v", "4", "P01", 0.9, seconds=20.0), im("v", "4", "P02", 0.1, seconds=20.0)]
     ref = [im(REFERENCES, "4", "P01", 0.9, seconds=30.0), im(REFERENCES, "4", "P02", 0.9, seconds=30.0)]
-    c = cost(lora, ref, [Training("qwen", "v", "4", 600.0)], TAU, usd_per_hour=3600.0)
-    assert c.break_even_images == pytest.approx(60.0)
-    assert c.usd_per_accepted_lora == pytest.approx(40.0)
-    assert c.usd_per_accepted_ref == pytest.approx(30.0)
+    a = cost_plane(lora, [Training("qwen", "v", "4", 600.0)], TAU)
+    (point,) = a.points
+    assert (point.gpu_seconds, point.images, point.accepted, point.fidelity) == (640.0, 2, 1, pytest.approx(0.5))
+    assert a.seconds_per_image == 320.0
+    assert a.seconds_per_accepted == 640.0
+    assert cost_plane(ref, [], TAU).seconds_per_accepted == 30.0
 
 
 def test_the_adherence_floor_is_only_judged_once_a_margin_is_given():
