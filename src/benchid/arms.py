@@ -40,6 +40,6 @@ def qwen_training_pairs(split: Split) -> tuple[TrainPair, ...]:
     refs = references(split, N_REFS)
     spare = next(p for p in split.inputs if p not in refs)
     return tuple(
-        TrainPair(target, tuple(p for p in refs if p != target) + (spare,) if target in refs else refs)
+        TrainPair(target, (*(p for p in refs if p != target), spare) if target in refs else refs)
         for target in split.inputs
     )

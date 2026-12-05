@@ -7,6 +7,7 @@ import numpy as np
 
 MODEL = "antelopev2"
 DET_SIZE = (640, 640)
+MODEL_ROOT = Path.home() / ".insightface" / "models" / MODEL
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,15 @@ class Face:
     box_w: int
     box_h: int
     embedding: np.ndarray
+
+
+def decode_bgr(data: bytes, name: str) -> np.ndarray:
+    import cv2
+
+    bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise ValueError(f"{name}: not a decodable image")
+    return np.asarray(bgr)
 
 
 class Embedder:
@@ -34,7 +44,7 @@ class Embedder:
         return Face(True, float(f.det_score), int(x1 - x0), int(y1 - y0), f.normed_embedding.astype(np.float32))
 
 
-def versions(model_root: Path = Path.home() / ".insightface" / "models" / MODEL) -> dict:
+def versions(model_root: Path = MODEL_ROOT) -> dict:
     import insightface
     import onnxruntime
 
