@@ -82,9 +82,9 @@ def f2_histograma(plt, sc, tau):
     ax.axvline(tau, color=INK, lw=1.2, ls="--")
     ax.text(tau + 0.01, ax.get_ylim()[1] * 0.4, f"τ* = {tau:.3f}".replace(".", ","), fontsize=9, color=INK)
     ax.annotate("máx. impostor " + f"{sc.impostor.max():.3f}".replace(".", ","), (sc.impostor.max(), 0.05),
-                xytext=(0.45, 0.6), fontsize=8, color=INK2, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.6))
+                xytext=(0.45, 0.6), fontsize=8, color=INK2, arrowprops={"arrowstyle": "-", "color": INK2, "lw": 0.6})
     ax.annotate("mín. genuino " + f"{sc.genuine.min():.3f}".replace(".", ","), (sc.genuine.min(), 0.05),
-                xytext=(0.5, 0.12), fontsize=8, color=INK2, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.6))
+                xytext=(0.5, 0.12), fontsize=8, color=INK2, arrowprops={"arrowstyle": "-", "color": INK2, "lw": 0.6})
     ax.set_xlabel("Similitud coseno con el ancla (ArcFace, antelopev2)")
     ax.set_ylabel("Densidad (escala log)")
     ax.legend(loc="upper left", fontsize=8.5)
@@ -141,7 +141,7 @@ def f5_matriz(plt, sc):
     ids = np.unique(np.concatenate([sc.imp_a, sc.gen_id]))
     pos = {g: k for k, g in enumerate(ids)}
     m = np.full((len(ids), len(ids)), np.nan)
-    for a, p, s in zip(sc.imp_a, sc.imp_b, sc.impostor):
+    for a, p, s in zip(sc.imp_a, sc.imp_b, sc.impostor, strict=True):
         i, j = pos[p], pos[a]
         m[i, j] = s if np.isnan(m[i, j]) else max(m[i, j], s)
     for g in ids:
@@ -198,7 +198,7 @@ def f7_margen(plt, sc, tau):
     ax.set_title("F7. Margen por identidad: ningún genuino cae bajo τ*")
     fig.savefig(FIG / "F7-margen.png", dpi=200, bbox_inches="tight")
     plt.close(fig)
-    return {int(g): [float(a), float(b)] for g, a, b in zip(ids, gmin, imax)}
+    return {int(g): [float(a), float(b)] for g, a, b in zip(ids, gmin, imax, strict=True)}
 
 
 def main():
@@ -219,8 +219,8 @@ def main():
     margen = f7_margen(plt, sc, tau)
     q = [1, 5, 50, 95, 99, 99.9]
     cifras = {
-        "fotos_usadas": int(len(d["photo"])), "identidades": int(len(np.unique(d["identity"]))),
-        "genuinos": int(len(sc.genuine)), "impostores": int(len(sc.impostor)),
+        "fotos_usadas": len(d["photo"]), "identidades": len(np.unique(d["identity"])),
+        "genuinos": len(sc.genuine), "impostores": len(sc.impostor),
         "impostor": {"media": float(sc.impostor.mean()), "de": float(sc.impostor.std()),
                      "max": float(sc.impostor.max()), **{f"p{p}": float(np.percentile(sc.impostor, p)) for p in q}},
         "genuino": {"media": float(sc.genuine.mean()), "de": float(sc.genuine.std()),

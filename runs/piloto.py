@@ -1,19 +1,18 @@
 import argparse
 from pathlib import Path
 
-from benchid.backends import FakeBackend
+from benchid.backends import FakeBackend, TuftsBackend
+from benchid.musubi import MusubiBackend, Settings
 from benchid.plan import Pilot
 from benchid.runner import BudgetExhausted, Runner
-from benchid.splits import split_by_angle
+from benchid.splits import tufts_split
 from benchid.tracking import Tracker
 
-BACKENDS = {"falso": FakeBackend}
-
-
-def tufts_names(identity: str) -> list[str]:
-    return [f"{identity}/TD_RGB_E_{k}.jpg" for k in range(1, 6)] + [
-        f"{identity}/TD_RGB_A_{r}_{c}.jpg" for r in range(1, 5) for c in range(9)
-    ]
+BACKENDS = {
+    "falso": lambda pilot: FakeBackend(),
+    "tufts": lambda pilot: TuftsBackend(),
+    "musubi": lambda pilot: MusubiBackend(Settings.load(pilot)),
+}
 
 
 def main() -> None:
@@ -25,12 +24,10 @@ def main() -> None:
     args = parser.parse_args()
 
     pilot = Pilot.load()
-    backend = BACKENDS[args.backend]()
-    if backend.name != "falso" and "sin-fijar" in pilot.raw["pesos"].values():
-        raise SystemExit("pin the model revisions in configs/piloto.toml [pesos] before a real run")
+    backend = BACKENDS[args.backend](pilot)
     runner = Runner(
-        pilot, backend, args.salidas, lambda i: split_by_angle(i, tufts_names(i)), args.fotos,
-        Tracker(args.salidas, pilot.raw["usd_por_hora"]),
+        pilot, backend, args.salidas, tufts_split, args.fotos,
+        Tracker(args.salidas, pilot.usd_per_hour),
     )
     try:
         for name in args.fases:
@@ -38,7 +35,7 @@ def main() -> None:
             print(f"{name}: {len(phase.trains)} entrenamientos, {len(phase.gens)} imagenes")
             runner.run(phase)
     except BudgetExhausted as stop:
-        raise SystemExit(f"stopped: {stop}")
+        raise SystemExit(f"stopped: {stop}") from None
     print(f"gasto acumulado USD {runner.spent_usd():.2f}")
 
 

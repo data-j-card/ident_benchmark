@@ -1,0 +1,35 @@
+import shutil
+
+import pytest
+
+from benchid.paths import CONFIGS
+from benchid.plan import Pilot, Weight
+
+
+def test_every_model_weight_is_pinned_to_a_full_commit():
+    pilot = Pilot.load()
+    assert set(pilot.weights) == {"qwen", "hidream"}
+    assert set(pilot.weights["qwen"]) == {"dit", "text_encoder", "vae"}
+    assert set(pilot.weights["hidream"]) == {"dit"}
+
+
+def test_a_branch_or_short_sha_is_rejected_as_a_pin():
+    for revision in ("main", "f68ace85", "sin-fijar"):
+        with pytest.raises(ValueError, match="40-hex"):
+            Weight("Comfy-Org/Qwen-Image", revision, "vae.safetensors")
+
+
+def test_jobs_carry_the_pinned_revisions_so_a_new_pin_yields_new_ids():
+    pilot = Pilot.load()
+    job = pilot.phase("nativos").gens[0]
+    model = "qwen" if job.arm.startswith("qwen") else "hidream"
+    assert all(w.revision in job.weights for w in pilot.weights[model].values())
+
+
+def test_a_misspelled_phase_key_fails_when_the_config_loads(tmp_path):
+    shutil.copytree(CONFIGS, tmp_path, dirs_exist_ok=True)
+    toml = tmp_path / "piloto.toml"
+    toml.write_text(toml.read_text(encoding="utf-8").replace("epocas_evaluadas", "epocas_evaluada", 1),
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="epocas_evaluada"):
+        Pilot.load(tmp_path)

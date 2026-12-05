@@ -1,15 +1,16 @@
 import json
 import os
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
-from typing import Callable
 
 from benchid.arms import ARMS, arm_references, qwen_training_pairs
-from benchid.backends import Backend, TrainItem
+from benchid.backends import Backend, GenBatch, GenRequest, TrainItem
 from benchid.captions import training_text
 from benchid.cost import usd_from_gpu_seconds
 from benchid.jobs import GenJob, TrainSpec
 from benchid.plan import Phase, Pilot
+from benchid.records import write_json
 from benchid.splits import Split
 
 
@@ -17,14 +18,8 @@ class BudgetExhausted(RuntimeError):
     pass
 
 
-def _write_json(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
-
-
-def _read(path: Path) -> dict | None:
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+class MissingImages(RuntimeError):
+    pass
 
 
 class Runner:
@@ -46,18 +41,22 @@ class Runner:
     def spent_usd(self) -> float:
         records = [*self.train_dir.glob("*/resultado.json"), *self.image_dir.glob("*.json")]
         seconds = sum(json.loads(p.read_text(encoding="utf-8"))["seconds"] for p in records)
-        return usd_from_gpu_seconds(seconds, self.pilot.raw["usd_por_hora"])
+        return usd_from_gpu_seconds(seconds, self.pilot.usd_per_hour)
 
     def _check_budget(self) -> None:
-        spent, cap = self.spent_usd(), self.pilot.raw["tope_usd"]
+        spent, cap = self.spent_usd(), self.pilot.cap_usd
         if spent >= cap:
             raise BudgetExhausted(f"spent USD {spent:.2f} of a USD {cap} cap")
 
     def run(self, phase: Phase) -> None:
         for spec in phase.trains:
             self._train(phase.name, spec)
+        batches: dict[str, list[GenJob]] = {}
         for job in phase.gens:
-            self._generate(phase.name, job)
+            if not (self.image_dir / f"{job.id}.json").exists():
+                batches.setdefault(job.config_key, []).append(job)
+        for jobs in batches.values():
+            self._generate(phase.name, jobs)
 
     def _train_items(self, spec: TrainSpec) -> tuple[TrainItem, ...]:
         split = self.split_for(spec.identity)
@@ -80,26 +79,33 @@ class Runner:
         record = {"phase": phase, "spec": asdict(spec), "backend": self.backend.name, "loss": list(result.loss),
                   "seconds": result.seconds, "vram_gb": result.vram_gb,
                   "checkpoints": {e: p.name for e, p in result.checkpoints.items()}}
-        _write_json(folder / "resultado.json", record)
+        write_json(folder / "resultado.json", record)
         if self.tracker:
             self.tracker.train(spec, record)
 
-    def _generate(self, phase: str, job: GenJob) -> None:
-        image, meta = self.image_dir / f"{job.id}.png", self.image_dir / f"{job.id}.json"
-        if meta.exists():
-            return
+    def _generate(self, phase: str, jobs: list[GenJob]) -> None:
         self._check_budget()
+        first = jobs[0]
         lora = None
-        if job.train_id:
-            trained = _read(self.train_dir / job.train_id / "resultado.json")
-            lora = self.train_dir / job.train_id / trained["checkpoints"][str(job.epoch)]
-        refs = tuple(self.photos / p for p in arm_references(ARMS[job.arm], self.split_for(job.identity)))
-        prompt = self.pilot.prompt(job)
-        tmp = image.with_suffix(".tmp.png")
-        result = self.backend.generate(job, prompt, refs, lora, self.pilot.size, tmp)
-        os.replace(tmp, image)
-        record = {"phase": phase, "job": asdict(job), "prompt": prompt, "backend": self.backend.name,
-                  "refs": [r.name for r in refs], "seconds": result.seconds, "vram_gb": result.vram_gb}
-        _write_json(meta, record)
-        if self.tracker:
-            self.tracker.image(job, record, image)
+        if first.train_id:
+            trained = json.loads((self.train_dir / first.train_id / "resultado.json").read_text(encoding="utf-8"))
+            lora = self.train_dir / first.train_id / trained["checkpoints"][str(first.epoch)]
+        requests = tuple(
+            GenRequest(job, self.pilot.prompt(job),
+                       tuple(self.photos / p for p in arm_references(ARMS[job.arm], self.split_for(job.identity))),
+                       self.image_dir / f"{job.id}.tmp.png")
+            for job in jobs
+        )
+        result = self.backend.generate(GenBatch(lora, self.pilot.size, requests))
+        written = [r for r in requests if r.out.exists()]
+        for r in written:
+            image = self.image_dir / f"{r.job.id}.png"
+            os.replace(r.out, image)
+            record = {"phase": phase, "job": asdict(r.job), "prompt": r.prompt, "backend": self.backend.name,
+                      "refs": [p.name for p in r.refs], "seconds": result.seconds / len(written),
+                      "vram_gb": result.vram_gb}
+            write_json(image.with_suffix(".json"), record)
+            if self.tracker:
+                self.tracker.image(r.job, record, image)
+        if len(written) < len(requests):
+            raise MissingImages(f"{first.config_key}: backend wrote {len(written)} of {len(requests)} images")

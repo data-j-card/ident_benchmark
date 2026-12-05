@@ -2,10 +2,9 @@ import sys
 import time
 import zipfile
 
-import cv2
 import numpy as np
 
-from benchid.embed import Embedder, dump_versions
+from benchid.embed import Embedder, decode_bgr, dump_versions
 from benchid.paths import EMBEDDINGS, TUFTS
 from benchid.sample import bank_ids
 
@@ -32,8 +31,7 @@ def main() -> None:
                 continue
             rows, t0 = [], time.time()
             for k, n in enumerate(names, 1):
-                img = cv2.imdecode(np.frombuffer(zf.read(n), np.uint8), cv2.IMREAD_COLOR)
-                rows.append((n, embed(img)))
+                rows.append((n, embed(decode_bgr(zf.read(n), n))))
                 if k % 50 == 0 or k == len(names):
                     print(f"{z.name}: {k}/{len(names)} ({time.time() - t0:.0f} s)", flush=True)
         np.savez(

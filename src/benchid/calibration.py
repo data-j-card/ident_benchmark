@@ -129,4 +129,4 @@ def operating_point(
 
 def false_accepts_by_pair(scores: Scores, tau: float) -> list[tuple[tuple, int]]:
     hit = scores.impostor >= tau
-    return Counter(tuple(sorted(p)) for p in zip(scores.imp_a[hit], scores.imp_b[hit])).most_common()
+    return Counter(tuple(sorted(p)) for p in zip(scores.imp_a[hit], scores.imp_b[hit], strict=True)).most_common()

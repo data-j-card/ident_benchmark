@@ -1,12 +1,15 @@
 import hashlib
-from dataclasses import dataclass, replace
+import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 from PIL import Image
 
+from benchid.embed import decode_bgr
 from benchid.jobs import GenJob, TrainSpec
+from benchid.paths import TUFTS
 
 
 @dataclass(frozen=True)
@@ -25,6 +28,21 @@ class TrainResult:
 
 
 @dataclass(frozen=True)
+class GenRequest:
+    job: GenJob
+    prompt: str
+    refs: tuple[Path, ...]
+    out: Path
+
+
+@dataclass(frozen=True)
+class GenBatch:
+    lora: Path | None
+    size: tuple[int, int]
+    requests: tuple[GenRequest, ...]
+
+
+@dataclass(frozen=True)
 class GenResult:
     seconds: float
     vram_gb: float
@@ -35,9 +53,7 @@ class Backend(Protocol):
 
     def train(self, spec: TrainSpec, items: tuple[TrainItem, ...], out: Path) -> TrainResult: ...
 
-    def generate(
-        self, job: GenJob, prompt: str, refs: tuple[Path, ...], lora: Path | None, size: tuple[int, int], out: Path
-    ) -> GenResult: ...
+    def generate(self, batch: GenBatch) -> GenResult: ...
 
 
 def _rng(key: str) -> np.random.Generator:
@@ -57,9 +73,30 @@ class FakeBackend:
             checkpoints[epoch] = path
         return TrainResult(checkpoints, loss, seconds=60.0 * len(items), vram_gb=42.0)
 
-    def generate(
-        self, job: GenJob, prompt: str, refs: tuple[Path, ...], lora: Path | None, size: tuple[int, int], out: Path
-    ) -> GenResult:
-        pixels = _rng(replace(job, repeat=0).id).integers(0, 256, (size[1] // 8, size[0] // 8, 3), dtype=np.uint8)
-        Image.fromarray(pixels).resize(size, Image.NEAREST).save(out, format="PNG")
-        return GenResult(seconds=30.0, vram_gb=58.0)
+    def generate(self, batch: GenBatch) -> GenResult:
+        width, height = batch.size
+        for r in batch.requests:
+            pixels = _rng(r.job.id).integers(0, 256, (height // 8, width // 8, 3), dtype=np.uint8)
+            Image.fromarray(pixels).resize(batch.size, Image.Resampling.NEAREST).save(r.out, format="PNG")
+        return GenResult(seconds=30.0 * len(batch.requests), vram_gb=58.0)
+
+
+class TuftsBackend(FakeBackend):
+    name = "tufts"
+    photo = "TD_RGB_E_1.jpg"
+
+    def __init__(self, root: Path = TUFTS):
+        self.zips = {}
+        for z in sorted(root.glob("*/TD_RGB_*.zip")):
+            with zipfile.ZipFile(z) as zf:
+                self.zips.update(dict.fromkeys(zf.namelist(), z))
+
+    def generate(self, batch: GenBatch) -> GenResult:
+        import cv2
+
+        for r in batch.requests:
+            name = f"{r.job.identity}/{self.photo}"
+            with zipfile.ZipFile(self.zips[name]) as zf:
+                bgr = decode_bgr(zf.read(name), name)
+            cv2.imencode(".png", bgr)[1].tofile(r.out)
+        return GenResult(seconds=30.0 * len(batch.requests), vram_gb=58.0)
