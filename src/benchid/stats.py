@@ -89,14 +89,41 @@ def wilson_interval(successes: int, n: int, level: float = 0.95) -> tuple[float,
     return float(ci.low), float(ci.high)
 
 
-def icc1(values: np.ndarray, identity: np.ndarray) -> float:
+@dataclass(frozen=True)
+class MeanSquares:
+    between: float
+    within: float
+    n0: float
+    groups: int
+    n: int
+
+
+def mean_squares(values: np.ndarray, identity: np.ndarray) -> MeanSquares:
     values = np.asarray(values, dtype=np.float64)
     labels, inverse = np.unique(identity, return_inverse=True)
     k, big_n = labels.size, values.size
     n_i = np.bincount(inverse)
     means = np.bincount(inverse, weights=values) / n_i
-    grand = values.mean()
-    msb = np.sum(n_i * (means - grand) ** 2) / (k - 1)
+    msb = np.sum(n_i * (means - values.mean()) ** 2) / (k - 1)
     msw = np.sum((values - means[inverse]) ** 2) / (big_n - k)
     n0 = (big_n - np.sum(n_i**2) / big_n) / (k - 1)
-    return float((msb - msw) / (msb + (n0 - 1) * msw))
+    return MeanSquares(float(msb), float(msw), float(n0), int(k), int(big_n))
+
+
+def icc1(values: np.ndarray, identity: np.ndarray) -> float:
+    ms = mean_squares(values, identity)
+    return (ms.between - ms.within) / (ms.between + (ms.n0 - 1) * ms.within)
+
+
+def icc1_interval(values: np.ndarray, identity: np.ndarray, level: float = 0.95) -> tuple[float, float]:
+    ms = mean_squares(values, identity)
+    if ms.within == 0:
+        return 1.0, 1.0
+    f_obs = ms.between / ms.within
+    f_hi, f_lo = stats.f.ppf([0.5 + level / 2, 0.5 - level / 2], ms.groups - 1, ms.n - ms.groups)
+    bound = lambda f: float((f_obs - f) / (f_obs + (ms.n0 - 1) * f))
+    return bound(f_hi), bound(f_lo)
+
+
+def design_effect(rho: float, n0: float) -> float:
+    return 1 + (n0 - 1) * rho

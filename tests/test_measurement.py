@@ -30,6 +30,7 @@ def test_tau_is_read_from_the_frozen_calibration():
     assert point.far == 1e-3
     assert point.tau == 0.27628806742734596
     assert point.ceiling == 0.8793903056507473
+    assert round(point.control, 4) == 0.5175
 
 
 def test_an_image_without_a_face_counts_as_a_miss():
