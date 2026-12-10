@@ -47,12 +47,19 @@ def test_pinning_points_the_unversioned_main_ref_at_the_pinned_commit(tmp_path):
     refs = tmp_path / "models--HiDream-ai--HiDream-O1-Image" / "refs"
     refs.mkdir()
     (refs / "main").write_text("f" * 40)
-    pin_main(tmp_path, pinned)
+    pin_main(tmp_path, pinned, remote_main=lambda repo: SHA)
     assert (refs / "main").read_text() == SHA
 
 
 def test_a_snapshot_whose_files_differ_from_the_pin_is_refused(tmp_path):
     pinned = snapshot(tmp_path, b'{"changed": 1}')
     with pytest.raises(ValueError):
-        pin_main(tmp_path, pinned)
+        pin_main(tmp_path, pinned, remote_main=lambda repo: SHA)
+    assert not (tmp_path / "models--HiDream-ai--HiDream-O1-Image" / "refs" / "main").exists()
+
+
+def test_a_hub_whose_main_moved_past_the_pin_is_refused_before_anything_runs(tmp_path):
+    pinned = snapshot(tmp_path, b"{}")
+    with pytest.raises(ValueError, match="main"):
+        pin_main(tmp_path, pinned, remote_main=lambda repo: "e" * 40)
     assert not (tmp_path / "models--HiDream-ai--HiDream-O1-Image" / "refs" / "main").exists()

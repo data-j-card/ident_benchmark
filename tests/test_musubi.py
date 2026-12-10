@@ -69,7 +69,7 @@ def setup(pilot, tmp_path):
             (photos / name).parent.mkdir(parents=True, exist_ok=True)
             (photos / name).write_bytes(name.encode())
     fake = FakeMusubi()
-    runner = Runner(pilot, MusubiBackend(settings, fake), tmp_path / "salidas", tufts_split, photos)
+    runner = Runner(pilot, MusubiBackend(settings, fake, lambda repo: next(p.revision for ps in settings.pins.values() for p in ps if p.repo == repo)), tmp_path / "salidas", tufts_split, photos)
     return fake, runner, hub, photos, tmp_path / "salidas"
 
 
@@ -158,7 +158,7 @@ def test_musubi_runs_offline_against_the_pinned_tokenizer_and_processor(pilot, s
                            ("Qwen/Qwen-Image-Edit", "ac7f9318f633fc4b5778c59367c8128225f1e3de")):
         assert (hub / f"models--{repo.replace('/', '--')}" / "refs" / "main").read_text() == revision
     musubi_envs = [env for a, env in fake.calls if a[1] != "download"]
-    assert musubi_envs and all(env == {"HF_HUB_CACHE": str(hub), "HF_HUB_OFFLINE": "1"} for env in musubi_envs)
+    assert musubi_envs and all(env == {"HF_HUB_CACHE": str(hub)} for env in musubi_envs)
 
 
 def test_qwen_reference_arm_generates_every_image_in_one_call_with_three_controls(pilot, setup):

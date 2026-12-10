@@ -11,7 +11,7 @@ from pathlib import Path
 
 from benchid.arms import ARMS, Model
 from benchid.backends import GenBatch, GenResult, TrainItem, TrainResult
-from benchid.hub import Pinned, download_argv, offline_env, pin_main, pinned_for, weight_path
+from benchid.hub import Pinned, download_argv, hub_env, hub_main, pin_main, pinned_for, weight_path
 from benchid.jobs import TrainSpec
 from benchid.paths import CONFIGS, REPO
 from benchid.plan import Pilot, Weight
@@ -238,8 +238,9 @@ def run_process(argv: Argv, cwd: Path, env: dict[str, str]) -> Run:
 class MusubiBackend:
     name = "musubi"
 
-    def __init__(self, settings: Settings, execute: Execute = run_process) -> None:
-        self.s, self.execute = settings, execute
+    def __init__(self, settings: Settings, execute: Execute = run_process,
+                 remote_main: Callable[[str], str] = hub_main) -> None:
+        self.s, self.execute, self.remote_main = settings, execute, remote_main
         self.recipes = {"qwen": Qwen(settings), "hidream": HiDream(settings)}
         self.ready: set[Model] = set()
 
@@ -251,11 +252,11 @@ class MusubiBackend:
             self.execute(download_argv(self.s.pod.hf, hub, w.repo, w.revision, [w.file]), self.s.pod.musubi, {})
         for p in self.s.pins[model]:
             self.execute(download_argv(self.s.pod.hf, hub, p.repo, p.revision, sorted(p.sha256)), self.s.pod.musubi, {})
-            pin_main(hub, p)
+            pin_main(hub, p, self.remote_main)
         self.ready.add(model)
 
     def _run(self, argvs: tuple[Argv, ...]) -> Run:
-        runs = [self.execute(argv, self.s.pod.musubi, offline_env(self.s.pod.hub)) for argv in argvs]
+        runs = [self.execute(argv, self.s.pod.musubi, hub_env(self.s.pod.hub)) for argv in argvs]
         return Run(sum(r.seconds for r in runs), max(r.vram_gb for r in runs))
 
     def train(self, spec: TrainSpec, items: tuple[TrainItem, ...], out: Path) -> TrainResult:
