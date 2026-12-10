@@ -21,7 +21,7 @@ medicion = [
     "opencv-python-headless==5.0.0.93",
     "matplotlib==3.11.2",
 ]
-piloto = ["mlflow"]
+piloto = ["mlflow==3.18.0"]
 juez = [
     "torch==2.5.1",
     "transformers==4.49.0",
