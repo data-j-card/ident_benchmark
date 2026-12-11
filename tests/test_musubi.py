@@ -113,7 +113,7 @@ def test_qwen_training_runs_the_three_musubi_steps_with_the_pinned_weights(pilot
         "--optimizer_type", "adamw8bit", "--gradient_checkpointing", "--max_data_loader_n_workers", "2",
         "--persistent_data_loader_workers", "--network_module", "networks.lora_qwen_image",
         "--save_every_n_epochs", "50", "--learning_rate", "5e-05", "--network_dim", "16",
-        "--max_train_epochs", "200", "--seed", "42", "--output_dir", str(folder), "--output_name", "lora",
+        "--network_alpha", "16", "--max_train_epochs", "200", "--seed", "42", "--output_dir", str(folder), "--output_name", "lora",
     ]]
 
 
@@ -261,7 +261,8 @@ def test_hidream_training_runs_pixel_cache_text_cache_and_full_t2i_lora(pilot, s
         "--weighting_scheme", "none", "--noise_scale_start", "8.0", "--noise_scale_end", "8.0",
         "--noise_clip_std", "0.0", "--optimizer_type", "adamw8bit", "--gradient_checkpointing",
         "--skip_t2i_visual_dummy", "--network_module", "networks.lora_hidream_o1", "--save_every_n_epochs", "50",
-        "--learning_rate", "4e-05", "--network_dim", "16", "--max_train_epochs", "200", "--seed", "42",
+        "--learning_rate", "4e-05", "--network_dim", "16", "--network_alpha", "16",
+        "--max_train_epochs", "200", "--seed", "42",
         "--output_dir", str(folder), "--output_name", "lora",
     ]]
     rows = [json.loads(line) for line in (folder / "datos.jsonl").read_text(encoding="utf-8").splitlines()]
