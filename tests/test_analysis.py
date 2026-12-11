@@ -99,7 +99,7 @@ def test_a_fake_run_loads_into_paired_arms(tmp_path):
         (tmp_path / "mediciones" / meta.name).write_text(json.dumps({"s_id": s_id}), encoding="utf-8")
     images, trainings = load_run(tmp_path, pilot.families)
     variants = {i.variant for i in images if i.model == "hidream"} - {REFERENCES}
-    assert variants == {"caption=A rank=16 lr=4e-05 epoch=16"}
+    assert variants == {"caption=A rank=16 lr=4e-05 epoch=200"}
     lora, ref = pair(images, "hidream", variants.pop())
     assert len(lora) == len(pilot.scenarios)
     assert len(ref) == len(pilot.scenarios) * (pilot.repeats + 1)

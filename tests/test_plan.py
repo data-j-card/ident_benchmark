@@ -43,3 +43,10 @@ def test_each_model_trains_with_its_own_recommended_learning_rate():
     hiper = replace(pilot, phases={**pilot.phases, "hiper": replace(pilot.phases["hiper"], caption="A")})
     grid = {(t.model, t.lr) for t in hiper.phase("hiper").trains}
     assert grid == {("qwen", 5e-5), ("qwen", 1e-4), ("hidream", 4e-5), ("hidream", 1e-4)}
+
+
+def test_an_evaluated_epoch_without_a_saved_checkpoint_fails_when_the_phase_is_built():
+    pilot = Pilot.load()
+    unsaved = replace(pilot, phases={**pilot.phases, "captions": replace(pilot.phases["captions"], epochs=(16, 200))})
+    with pytest.raises(ValueError, match=r"\[16\]"):
+        unsaved.phase("captions")

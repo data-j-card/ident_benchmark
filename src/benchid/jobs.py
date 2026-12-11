@@ -24,6 +24,7 @@ class TrainSpec:
     rank: int
     lr: float
     epochs: int
+    save_every: int
 
     @property
     def id(self) -> str:

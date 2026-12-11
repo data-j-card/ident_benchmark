@@ -112,8 +112,8 @@ def test_qwen_training_runs_the_three_musubi_steps_with_the_pinned_weights(pilot
         "--timestep_sampling", "shift", "--weighting_scheme", "none", "--discrete_flow_shift", "2.2",
         "--optimizer_type", "adamw8bit", "--gradient_checkpointing", "--max_data_loader_n_workers", "2",
         "--persistent_data_loader_workers", "--network_module", "networks.lora_qwen_image",
-        "--save_every_n_epochs", "1", "--learning_rate", "5e-05", "--network_dim", "16",
-        "--max_train_epochs", "16", "--seed", "42", "--output_dir", str(folder), "--output_name", "lora",
+        "--save_every_n_epochs", "50", "--learning_rate", "5e-05", "--network_dim", "16",
+        "--max_train_epochs", "200", "--seed", "42", "--output_dir", str(folder), "--output_name", "lora",
     ]]
 
 
@@ -137,14 +137,13 @@ def test_qwen_dataset_pairs_each_input_with_three_controls_that_never_include_it
                                     "cache_directory": str(folder / "cache"), "control_resolution": [1024, 1024]}]
 
 
-def test_training_maps_every_epoch_to_musubi_s_checkpoint_name(pilot, setup):
+def test_training_maps_every_saved_epoch_to_musubi_s_checkpoint_name(pilot, setup):
     _, runner, _, _, out = setup
     spec = qwen_spec(pilot)
     runner._train("captions", spec)
     record = json.loads((out / "entrenamientos" / spec.id / "resultado.json").read_text())
-    assert record["checkpoints"]["8"] == "lora-000008.safetensors"
-    assert record["checkpoints"]["16"] == "lora.safetensors"
-    assert len(record["checkpoints"]) == 16
+    assert record["checkpoints"] == {"50": "lora-000050.safetensors", "100": "lora-000100.safetensors",
+                                     "150": "lora-000150.safetensors", "200": "lora.safetensors"}
     assert record["loss"] == []
     assert record["seconds"] == 30.0
 
@@ -213,12 +212,12 @@ def test_qwen_lora_arm_loads_the_checkpoint_of_its_epoch_and_no_other_flag_chang
     spec = qwen_spec(pilot)
     runner.run(replace(phase, trains=(spec,), gens=tuple(j for j in phase.gens if j.train_id == spec.id)))
     calls = fake.runs("qwen_image_generate_image.py")
-    assert len(calls) == 2
     folder = out / "entrenamientos" / spec.id
     loras = sorted(option(c, "--lora_weight") for c in calls)
-    assert loras == sorted([str(folder / "lora-000008.safetensors"), str(folder / "lora.safetensors")])
+    assert loras == sorted([str(folder / f"lora-{e:06d}.safetensors") for e in (50, 100, 150)]
+                           + [str(folder / "lora.safetensors")])
     assert all(option(c, "--lora_multiplier") == "1.0" for c in calls)
-    assert len(list((out / "imagenes").glob("*.png"))) == 20
+    assert len(list((out / "imagenes").glob("*.png"))) == 40
 
 
 def test_an_image_musubi_failed_to_save_is_not_recorded_and_the_rest_are(pilot, setup):
@@ -261,8 +260,8 @@ def test_hidream_training_runs_pixel_cache_text_cache_and_full_t2i_lora(pilot, s
         "--model_type", "full", "--task", "t2i", "--mixed_precision", "bf16", "--timestep_sampling", "uniform",
         "--weighting_scheme", "none", "--noise_scale_start", "8.0", "--noise_scale_end", "8.0",
         "--noise_clip_std", "0.0", "--optimizer_type", "adamw8bit", "--gradient_checkpointing",
-        "--skip_t2i_visual_dummy", "--network_module", "networks.lora_hidream_o1", "--save_every_n_epochs", "1",
-        "--learning_rate", "4e-05", "--network_dim", "16", "--max_train_epochs", "16", "--seed", "42",
+        "--skip_t2i_visual_dummy", "--network_module", "networks.lora_hidream_o1", "--save_every_n_epochs", "50",
+        "--learning_rate", "4e-05", "--network_dim", "16", "--max_train_epochs", "200", "--seed", "42",
         "--output_dir", str(folder), "--output_name", "lora",
     ]]
     rows = [json.loads(line) for line in (folder / "datos.jsonl").read_text(encoding="utf-8").splitlines()]

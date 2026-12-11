@@ -68,7 +68,7 @@ class FakeBackend:
         rng = _rng(spec.id)
         loss = tuple(float(0.3 * np.exp(-e / 6) + 0.05 + 0.01 * rng.random()) for e in range(1, spec.epochs + 1))
         checkpoints = {}
-        for epoch in range(1, spec.epochs + 1):
+        for epoch in [*range(spec.save_every, spec.epochs, spec.save_every), spec.epochs]:
             path = out / f"epoch-{epoch:03d}.safetensors"
             path.write_bytes(rng.bytes(64))
             checkpoints[epoch] = path

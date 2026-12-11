@@ -84,8 +84,8 @@ def flags(table: dict) -> Argv:
     return argv
 
 
-def checkpoints(folder: Path, epochs: int) -> dict[int, Path]:
-    found = {e: folder / f"{OUTPUT_NAME}-{e:06d}.safetensors" for e in range(1, epochs)}
+def checkpoints(folder: Path, epochs: int, every: int) -> dict[int, Path]:
+    found = {e: folder / f"{OUTPUT_NAME}-{e:06d}.safetensors" for e in range(every, epochs, every)}
     return {**found, epochs: folder / f"{OUTPUT_NAME}.safetensors"}
 
 
@@ -143,7 +143,8 @@ class Qwen:
                  "--text_encoder", te, *flags(self.r["cache_texto"])],
                 [pod.accelerate, "launch", *flags(self.s.launcher), pod.script("qwen_image_train_network.py"),
                  "--dit", dit, "--vae", vae, "--text_encoder", te, "--dataset_config", str(toml),
-                 *flags(self.r["entrenamiento"]), "--learning_rate", str(spec.lr), "--network_dim", str(spec.rank),
+                 *flags(self.r["entrenamiento"]), "--save_every_n_epochs", str(spec.save_every),
+                 "--learning_rate", str(spec.lr), "--network_dim", str(spec.rank),
                  "--max_train_epochs", str(spec.epochs), "--seed", str(self.s.seed),
                  "--output_dir", str(folder), "--output_name", OUTPUT_NAME],
             ),
@@ -192,7 +193,8 @@ class HiDream:
                  *variant, *flags(self.r["cache_texto"])],
                 [pod.accelerate, "launch", *flags(self.s.launcher), pod.script("hidream_o1_train_network.py"),
                  "--dit", self.s.weight("hidream", "dit"), "--dataset_config", str(toml), *variant,
-                 *flags(self.r["entrenamiento"]), "--learning_rate", str(spec.lr), "--network_dim", str(spec.rank),
+                 *flags(self.r["entrenamiento"]), "--save_every_n_epochs", str(spec.save_every),
+                 "--learning_rate", str(spec.lr), "--network_dim", str(spec.rank),
                  "--max_train_epochs", str(spec.epochs), "--seed", str(self.s.seed),
                  "--output_dir", str(folder), "--output_name", OUTPUT_NAME],
             ),
@@ -264,7 +266,7 @@ class MusubiBackend:
         plan = self.recipes[spec.model].train(spec, items, out)
         _write(plan.files)
         run = self._run(plan.argvs)
-        found = checkpoints(out, spec.epochs)
+        found = checkpoints(out, spec.epochs, spec.save_every)
         missing = [p.name for p in found.values() if not p.exists()]
         if missing:
             raise FileNotFoundError(f"{spec.id}: musubi did not save {missing}")

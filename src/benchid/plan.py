@@ -45,6 +45,7 @@ class TrainBase:
     rank: int
     lr: dict[Model, float]
     epochs: int
+    save_every: int
 
 
 def _freeze(value: Any) -> Any:
@@ -142,6 +143,10 @@ class Pilot:
             )
         else:
             epochs = cfg.epochs or (self.train_base.epochs,)
+            unsaved = [e for e in epochs if e > self.train_base.epochs
+                       or (e % self.train_base.save_every and e != self.train_base.epochs)]
+            if unsaved:
+                raise ValueError(f"fases.{name}: epochs {unsaved} are not saved checkpoints")
             gens = tuple(
                 GenJob(f"{spec.model}_lora", spec.weights, spec.identity, scenario, self.seed,
                        train_id=spec.id, epoch=epoch)
@@ -158,7 +163,7 @@ class Pilot:
         base = self.train_base
         ids = self.development[: cfg.identities]
         spec = lambda model, identity, caption, rank, lr: TrainSpec(
-            model, self._weights(model), identity, caption, rank, lr, base.epochs
+            model, self._weights(model), identity, caption, rank, lr, base.epochs, base.save_every
         )
         if name == "nativos":
             return ()
