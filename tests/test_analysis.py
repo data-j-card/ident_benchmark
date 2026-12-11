@@ -107,6 +107,16 @@ def test_a_fake_run_loads_into_paired_arms(tmp_path):
     assert {i.backend for i in images} == {"falso"}
 
 
+def test_each_checkpoint_is_charged_the_training_time_up_to_its_epoch(tmp_path):
+    spec = {"model": "qwen", "identity": "4", "caption": "A", "rank": 16, "lr": 5e-05, "epochs": 16}
+    folder = tmp_path / "entrenamientos" / "t1"
+    folder.mkdir(parents=True)
+    (folder / "resultado.json").write_text(json.dumps(
+        {"spec": spec, "seconds": 1600.0, "checkpoints": {"4": "a", "8": "b", "16": "c"}}), encoding="utf-8")
+    _, trainings = load_run(tmp_path, {})
+    assert {t.variant.rsplit("=", 1)[1]: t.seconds for t in trainings} == {"4": 400.0, "8": 800.0, "16": 1600.0}
+
+
 def test_identical_images_within_each_identity_give_an_icc_of_one():
     identity = np.repeat(np.arange(3), 4)
     values = np.array([0.9, 0.5, 0.7])[identity]
