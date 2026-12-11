@@ -28,7 +28,6 @@ gradient_checkpointing = true
 max_data_loader_n_workers = 2
 persistent_data_loader_workers = true
 network_module = "networks.lora_qwen_image"
-save_every_n_epochs = 1
 
 [qwen.generacion]
 model_version = "edit-2511"
@@ -55,7 +54,6 @@ optimizer_type = "adamw8bit"
 gradient_checkpointing = true
 skip_t2i_visual_dummy = true
 network_module = "networks.lora_hidream_o1"
-save_every_n_epochs = 1
 
 [[hub.qwen]]
 repo = "Qwen/Qwen-Image"

@@ -6,6 +6,7 @@ horas_maximas = 6
 raiz = "/workspace"
 minutos_entre_descargas = 10
 minutos_de_arranque = 20
+minutos_de_gracia = 15
 llave_ssh = "~/.ssh/id_ed25519"
 huggingface_hub = "huggingface-hub==1.32.0"
 torch = ["torch==2.8.0", "torchvision==0.23.0"]
