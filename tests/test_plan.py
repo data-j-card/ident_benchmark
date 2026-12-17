@@ -50,3 +50,11 @@ def test_an_evaluated_epoch_without_a_saved_checkpoint_fails_when_the_phase_is_b
     unsaved = replace(pilot, phases={**pilot.phases, "captions": replace(pilot.phases["captions"], epochs=(16, 200))})
     with pytest.raises(ValueError, match=r"\[16\]"):
         unsaved.phase("captions")
+
+
+def test_every_rank_in_the_grid_trains_with_the_same_alpha():
+    pilot = Pilot.load()
+    hiper = replace(pilot, phases={**pilot.phases, "hiper": replace(pilot.phases["hiper"], caption="A")})
+    trains = hiper.phase("hiper").trains
+    assert {t.rank for t in trains} == {16, 32}
+    assert {t.alpha for t in trains} == {16}

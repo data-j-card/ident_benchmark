@@ -43,6 +43,7 @@ class Phase:
 @dataclass(frozen=True)
 class TrainBase:
     rank: int
+    alpha: int
     lr: dict[Model, float]
     epochs: int
     save_every: int
@@ -163,7 +164,7 @@ class Pilot:
         base = self.train_base
         ids = self.development[: cfg.identities]
         spec = lambda model, identity, caption, rank, lr: TrainSpec(
-            model, self._weights(model), identity, caption, rank, lr, base.epochs, base.save_every
+            model, self._weights(model), identity, caption, rank, base.alpha, lr, base.epochs, base.save_every
         )
         if name == "nativos":
             return ()

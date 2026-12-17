@@ -32,6 +32,7 @@ file = "checkpoints/hidream_o1_image_bf16.safetensors"
 
 [entrenamiento_base]
 rank = 16
+alpha = 16
 lr = { qwen = 5e-5, hidream = 4e-5 }
 epochs = 200
 save_every = 50
