@@ -11,6 +11,7 @@ import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -20,6 +21,8 @@ from benchid.plan import MODELS, Pilot
 from benchid.records import write_json
 
 API = "https://api.runpod.io/v2"
+DEAD = ("ERROR", "EXITED", "TERMINATED")
+RUNPOD_ENV = "/etc/rp_environment"
 Argv = list[str]
 
 
@@ -33,6 +36,7 @@ class PodConfig:
     root: str
     pull_minutes: float
     boot_minutes: float
+    grace_minutes: float
     ssh_key: str
     hub_cli: str
     torch: tuple[str, ...]
@@ -44,7 +48,7 @@ class PodConfig:
         raw = tomllib.loads((configs / "pod.toml").read_text(encoding="utf-8"))
         return cls(raw["imagen"], tuple(raw["gpus"]), raw["nube"], raw["disco_gb"], raw["horas_maximas"],
                    raw["raiz"], raw["minutos_entre_descargas"], raw["minutos_de_arranque"],
-                   str(Path(raw["llave_ssh"]).expanduser()), raw["huggingface_hub"], tuple(raw["torch"]),
+                   raw["minutos_de_gracia"], str(Path(raw["llave_ssh"]).expanduser()), raw["huggingface_hub"], tuple(raw["torch"]),
                    raw["indice_torch"], raw["descargas_simultaneas"])
 
 
@@ -78,14 +82,20 @@ class Remote(Protocol):
     def pull(self, remote: str, local: Path) -> None: ...
 
 
-def create_body(cfg: PodConfig, name: str, gpu: str) -> dict:
+def stop_at(cfg: PodConfig, now: float) -> str:
+    deadline = now + cfg.max_hours * 3600 + (cfg.boot_minutes + cfg.grace_minutes) * 60
+    return datetime.fromtimestamp(deadline, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def create_body(cfg: PodConfig, name: str, gpu: str, stop: str) -> dict:
     return {"name": name, "image": cfg.image, "gpu": {"id": gpu, "count": 1}, "cloud": cfg.cloud,
-            "disk": cfg.disk_gb, "ports": ["22/tcp"], "startSsh": True}
+            "disk": cfg.disk_gb, "ports": ["22/tcp"], "startSsh": True, "stopAt": stop}
 
 
 class Runpod:
-    def __init__(self, key: str, opener: Callable = urllib.request.urlopen) -> None:
-        self.key, self.opener = key, opener
+    def __init__(self, key: str, opener: Callable = urllib.request.urlopen,
+                 clock: Callable[[], float] = time.time) -> None:
+        self.key, self.opener, self.clock = key, opener, clock
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict | None:
         request = urllib.request.Request(
@@ -96,11 +106,17 @@ class Runpod:
             raw = response.read()
         return json.loads(raw) if raw else None
 
+    def require_ssh_key(self, public_key: Path) -> None:
+        mine = public_key.read_text(encoding="utf-8").split()[1]
+        registered = (self._call("GET", "/account/ssh-keys") or {}).get("keys", [])
+        if not any(key.split()[1:2] == [mine] for key in registered):
+            raise RuntimeError(f"{public_key} is not registered in Runpod: pods would start without SSH")
+
     def create(self, cfg: PodConfig, name: str) -> Created:
-        refused = []
+        refused, stop = [], stop_at(cfg, self.clock())
         for gpu in cfg.gpus:
             try:
-                pod = self._call("POST", "/pods", create_body(cfg, name, gpu))
+                pod = self._call("POST", "/pods", create_body(cfg, name, gpu, stop))
             except urllib.error.HTTPError as e:
                 refused.append(f"{gpu}: HTTP {e.code} {e.read().decode(errors='replace')[:200]}")
                 continue
@@ -110,6 +126,8 @@ class Runpod:
 
     def endpoint(self, pod_id: str) -> Endpoint | None:
         pod = self._call("GET", f"/pods/{pod_id}") or {}
+        if pod.get("status") in DEAD:
+            raise RuntimeError(f"{pod_id} is {pod['status']} before it ever ran")
         direct = (pod.get("ssh") or {}).get("direct")
         if pod.get("status") != "RUNNING" or not direct:
             return None
@@ -173,7 +191,8 @@ class LocalRemote:
 
 
 def watchdog(max_hours: float) -> str:
-    kill = 'curl -s -X DELETE -H "Authorization: Bearer $RUNPOD_API_KEY" ' + API + "/pods/$RUNPOD_POD_ID"
+    kill = (f"[ -f {RUNPOD_ENV} ] && . {RUNPOD_ENV}; "
+            'curl -s -X DELETE -H "Authorization: Bearer $RUNPOD_API_KEY" ' + API + "/pods/$RUNPOD_POD_ID")
     return f"setsid nohup sh -c {shlex.quote(f'sleep {round(max_hours * 3600)}; {kill}')} >/dev/null 2>&1 </dev/null &"
 
 

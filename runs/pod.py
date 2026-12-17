@@ -48,7 +48,9 @@ def main() -> None:
             cloud, connect = LocalCloud(), lambda endpoint: LocalRemote()
         else:
             commands = pod_commands(cfg, args.fases, args.backend)
-            cloud, connect = Runpod(os.environ["RUNPOD_API_KEY"]), lambda endpoint: Ssh(endpoint, cfg.ssh_key)
+            runpod = Runpod(os.environ["RUNPOD_API_KEY"])
+            runpod.require_ssh_key(Path(f"{cfg.ssh_key}.pub"))
+            cloud, connect = runpod, lambda endpoint: Ssh(endpoint, cfg.ssh_key)
         record = run_session(cfg, cloud, connect, staged, args.salidas, commands, name="benchid-" + "-".join(args.fases))
     for stage in record["etapas"]:
         print(f"{stage['etapa']:<12} {stage['fin'] - stage['inicio']:8.1f} s")

@@ -62,7 +62,7 @@ def test_a_lora_image_records_the_checkpoint_it_was_generated_from(pilot, tmp_pa
     runner(pilot, tmp_path).run(pilot.phase("sonda_hidream"))
     record = json.loads(next((tmp_path / "imagenes").glob("*.json")).read_text())
     assert record["job"]["arm"] == "hidream_lora"
-    assert record["job"]["epoch"] == 16
+    assert record["job"]["epoch"] == 200
     assert record["refs"] == []
 
 
@@ -80,7 +80,7 @@ def test_each_configuration_is_generated_in_one_batch_with_its_own_checkpoint(pi
     runner(pilot, tmp_path, backend).run(phase)
     keys = [{r.job.config_key for r in b.requests} for b in backend.batches]
     assert all(len(k) == 1 for k in keys)
-    assert len(backend.batches) == len({j.config_key for j in phase.gens}) == 16
+    assert len(backend.batches) == len({j.config_key for j in phase.gens}) == 32
     assert sum(len(b.requests) for b in backend.batches) == len(phase.gens)
     for b in backend.batches:
         job = b.requests[0].job

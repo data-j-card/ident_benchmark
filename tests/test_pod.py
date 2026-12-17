@@ -4,6 +4,7 @@ import sys
 import threading
 import urllib.error
 from dataclasses import replace
+from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
 
@@ -57,6 +58,14 @@ def test_creation_falls_back_to_the_next_80gb_gpu_and_opens_ssh(cfg):
     assert body["ports"] == ["22/tcp"] and body["disk"] == cfg.disk_gb and body["image"] == cfg.image
 
 
+def test_runpod_stops_the_pod_on_its_own_after_the_watchdog_deadline(cfg):
+    api = FakeApi([{"id": "abc", "cost": 1.79}])
+    Runpod("key", api, clock=lambda: 1_800_000_000.0).create(cfg, "piloto")
+    deadline = 1_800_000_000 + cfg.max_hours * 3600 + (cfg.boot_minutes + cfg.grace_minutes) * 60
+    expected = datetime.fromtimestamp(deadline, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert api.requests[0][2]["stopAt"] == expected
+
+
 def test_the_ssh_endpoint_only_counts_once_the_pod_is_running():
     api = FakeApi([
         {"status": "STARTING", "ssh": {"direct": {"host": "1.2.3.4", "port": 4000, "username": "root"}}},
@@ -68,6 +77,22 @@ def test_the_ssh_endpoint_only_counts_once_the_pod_is_running():
     assert cloud.endpoint("abc") == Endpoint("1.2.3.4", 4000, "root")
     cloud.delete("abc")
     assert api.requests[-1][:2] == ("DELETE", "https://api.runpod.io/v2/pods/abc")
+
+
+@pytest.mark.parametrize("status", ["ERROR", "EXITED", "TERMINATED"])
+def test_a_pod_that_dies_while_booting_fails_at_once(status):
+    with pytest.raises(RuntimeError, match=status):
+        Runpod("key", FakeApi([{"status": status, "ssh": None}])).endpoint("abc")
+
+
+def test_the_session_refuses_to_start_without_the_ssh_key_registered_in_runpod(tmp_path):
+    public = tmp_path / "id_ed25519.pub"
+    public.write_text("ssh-ed25519 AAAAmine yo@laptop\n")
+    Runpod("key", FakeApi([{"keys": ["ssh-ed25519 AAAAmine otro-nombre"]}])).require_ssh_key(public)
+    api = FakeApi([{"keys": ["ssh-ed25519 AAAAother x"]}])
+    with pytest.raises(RuntimeError, match="not registered"):
+        Runpod("key", api).require_ssh_key(public)
+    assert api.requests == [("GET", "https://api.runpod.io/v2/account/ssh-keys", None)]
 
 
 class FakeCloud:
@@ -113,6 +138,7 @@ def test_a_session_records_every_stage_and_deletes_the_pod(cfg, tmp_path):
     assert cloud.deleted == ["pod1"]
     assert [c[0] for c in remote.calls] == ["push", "run", "run", "run", "pull"]
     assert "sleep 21600" in remote.calls[1][1] and "DELETE" in remote.calls[1][1]
+    assert remote.calls[1][1].index("/etc/rp_environment") < remote.calls[1][1].index("curl")
     assert json.loads((tmp_path / "sesiones" / "pod1.json").read_text())["gpu"] == cfg.gpus[0]
 
 

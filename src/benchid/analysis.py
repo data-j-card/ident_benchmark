@@ -70,7 +70,8 @@ def load_run(out: Path, families: dict[str, str]) -> tuple[list[Image], list[Tra
             measured["s_id"], _json(judged)["vqascore"] if judged.exists() else None, record["seconds"], record["backend"],
         ))
     trainings = [
-        Training(r["spec"]["model"], lora_variant(r["spec"], int(epoch)), r["spec"]["identity"], r["seconds"])
+        Training(r["spec"]["model"], lora_variant(r["spec"], int(epoch)), r["spec"]["identity"],
+                 r["seconds"] * int(epoch) / r["spec"]["epochs"])
         for r in specs.values() for epoch in r["checkpoints"]
     ]
     return images, trainings

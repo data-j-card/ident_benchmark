@@ -1,10 +1,15 @@
+import json
 import tomllib
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from benchid.adherence import Snapshot, verify
 from benchid.paths import CONFIGS
 from benchid.plan import Model, Weight, require_commit
+
+HUB_API = "https://huggingface.co/api/models"
 
 
 @dataclass(frozen=True)
@@ -33,15 +38,24 @@ def download_argv(hf: str, cache: Path, repo: str, revision: str, files: list[st
     return [hf, "download", repo, *files, "--revision", revision, "--cache-dir", str(cache)]
 
 
-def pin_main(cache: Path, pinned: Pinned) -> None:
+def hub_main(repo: str) -> str:
+    request = urllib.request.Request(f"{HUB_API}/{repo}/revision/main", headers={"User-Agent": "benchid"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.loads(response.read())["sha"]
+
+
+def pin_main(cache: Path, pinned: Pinned, remote_main: Callable[[str], str] = hub_main) -> None:
     verify(Snapshot(pinned.repo, pinned.revision, snapshot_dir(cache, pinned.repo, pinned.revision), pinned.sha256))
+    main = remote_main(pinned.repo)
+    if main != pinned.revision:
+        raise ValueError(f"{pinned.repo}: main moved to {main}, pinned {pinned.revision}")
     refs = repo_dir(cache, pinned.repo) / "refs"
     refs.mkdir(parents=True, exist_ok=True)
     (refs / "main").write_text(pinned.revision, encoding="utf-8")
 
 
-def offline_env(cache: Path) -> dict[str, str]:
-    return {"HF_HUB_CACHE": str(cache), "HF_HUB_OFFLINE": "1"}
+def hub_env(cache: Path) -> dict[str, str]:
+    return {"HF_HUB_CACHE": str(cache)}
 
 
 def pinned_for(model: Model, configs: Path = CONFIGS) -> tuple[Pinned, ...]:
