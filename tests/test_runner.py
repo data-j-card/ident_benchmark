@@ -37,7 +37,7 @@ def test_native_phase_covers_both_reference_arms_for_every_development_identity_
 def test_captions_phase_trains_both_variants_on_both_models(pilot):
     trains = pilot.phase("captions").trains
     assert {(t.model, t.caption) for t in trains} == {("qwen", "A"), ("qwen", "B"), ("hidream", "A"), ("hidream", "B")}
-    assert len(trains) == 8
+    assert len(trains) == 12
 
 
 def test_hyperparameter_phase_refuses_to_run_before_a_caption_is_chosen(pilot):
@@ -80,7 +80,7 @@ def test_each_configuration_is_generated_in_one_batch_with_its_own_checkpoint(pi
     runner(pilot, tmp_path, backend).run(phase)
     keys = [{r.job.config_key for r in b.requests} for b in backend.batches]
     assert all(len(k) == 1 for k in keys)
-    assert len(backend.batches) == len({j.config_key for j in phase.gens}) == 32
+    assert len(backend.batches) == len({j.config_key for j in phase.gens}) == 48
     assert sum(len(b.requests) for b in backend.batches) == len(phase.gens)
     for b in backend.batches:
         job = b.requests[0].job
