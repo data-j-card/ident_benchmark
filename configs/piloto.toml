@@ -56,6 +56,14 @@ pasos = 50
 guia = 5.0
 desplazamiento = 3.0
 
+[fases.humo]
+brazos = ["qwen_referencias", "hidream_referencias"]
+identidades = 2
+escenarios = ["P01"]
+epocas_entrenamiento = 10
+guardar_cada = 5
+epocas_evaluadas = [5, 10]
+
 [fases.nativos]
 brazos = ["qwen_referencias", "hidream_referencias"]
 

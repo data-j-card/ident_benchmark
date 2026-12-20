@@ -58,3 +58,18 @@ def test_every_rank_in_the_grid_trains_with_the_same_alpha():
     trains = hiper.phase("hiper").trains
     assert {t.rank for t in trains} == {16, 32}
     assert {t.alpha for t in trains} == {16}
+
+
+def test_the_smoke_phase_trains_one_short_lora_per_model_and_exercises_every_arm():
+    phase = Pilot.load().phase("humo")
+    assert {(t.model, t.epochs, t.save_every) for t in phase.trains} == {("qwen", 10, 5), ("hidream", 10, 5)}
+    assert {g.arm for g in phase.gens} == {"qwen_referencias", "hidream_referencias", "qwen_lora", "hidream_lora"}
+    assert {g.epoch for g in phase.gens if g.train_id} == {5, 10}
+    assert {g.scenario for g in phase.gens} == {"P01"}
+
+
+def test_a_phase_naming_an_unknown_scenario_fails_when_built():
+    pilot = Pilot.load()
+    typo = replace(pilot, phases={**pilot.phases, "humo": replace(pilot.phases["humo"], scenarios=("P99",))})
+    with pytest.raises(ValueError, match="P99"):
+        typo.phase("humo")

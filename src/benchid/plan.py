@@ -61,6 +61,9 @@ def _freeze(value: Any) -> Any:
 class PhaseConfig:
     arms: tuple[str, ...] = ()
     identities: int = 0
+    scenarios: tuple[str, ...] = ()
+    train_epochs: int | None = None
+    save_every: int | None = None
     epochs: tuple[int, ...] | None = None
     caption: Variant | None = None
     ranks: tuple[int, ...] = ()
@@ -68,7 +71,8 @@ class PhaseConfig:
 
     @classmethod
     def parse(cls, name: str, cfg: dict) -> "PhaseConfig":
-        keys = {"brazos": "arms", "identidades": "identities", "epocas_evaluadas": "epochs",
+        keys = {"brazos": "arms", "identidades": "identities", "escenarios": "scenarios",
+                "epocas_entrenamiento": "train_epochs", "guardar_cada": "save_every", "epocas_evaluadas": "epochs",
                 "caption": "caption", "rangos": "ranks", "tasas": "rates"}
         unknown = set(cfg) - set(keys)
         if unknown:
@@ -133,29 +137,35 @@ class Pilot:
         if name not in self.phases:
             raise ValueError(f"unknown phase {name!r}")
         cfg = self.phases[name]
+        unknown = [s for s in cfg.scenarios if s not in self.scenarios]
+        if unknown:
+            raise ValueError(f"fases.{name}: unknown scenarios {unknown}")
+        scenarios = cfg.scenarios or tuple(self.scenarios)
+        identities = self.development[: cfg.identities] if cfg.identities else self.development
         trains = self._trains(name, cfg)
-        if name == "nativos":
-            gens = tuple(
-                GenJob(arm, self._weights(ARMS[arm].model), identity, scenario, self.seed, repeat)
-                for arm in cfg.arms
-                for identity in self.development
-                for scenario in self.scenarios
-                for repeat in range(self.repeats + 1)
-            )
-        else:
-            epochs = cfg.epochs or (self.train_base.epochs,)
-            unsaved = [e for e in epochs if e > self.train_base.epochs
-                       or (e % self.train_base.save_every and e != self.train_base.epochs)]
-            if unsaved:
-                raise ValueError(f"fases.{name}: epochs {unsaved} are not saved checkpoints")
-            gens = tuple(
-                GenJob(f"{spec.model}_lora", spec.weights, spec.identity, scenario, self.seed,
-                       train_id=spec.id, epoch=epoch)
-                for spec in trains
-                for epoch in epochs
-                for scenario in self.scenarios
-            )
-        return Phase(name, trains, gens)
+        native = tuple(
+            GenJob(arm, self._weights(ARMS[arm].model), identity, scenario, self.seed, repeat)
+            for arm in cfg.arms
+            for identity in identities
+            for scenario in scenarios
+            for repeat in range(self.repeats + 1)
+        )
+        last, every = self._schedule(cfg)
+        epochs = cfg.epochs or (last,)
+        unsaved = [e for e in epochs if e > last or (e % every and e != last)]
+        if trains and unsaved:
+            raise ValueError(f"fases.{name}: epochs {unsaved} are not saved checkpoints")
+        lora = tuple(
+            GenJob(f"{spec.model}_lora", spec.weights, spec.identity, scenario, self.seed,
+                   train_id=spec.id, epoch=epoch)
+            for spec in trains
+            for epoch in epochs
+            for scenario in scenarios
+        )
+        return Phase(name, trains, native + lora)
+
+    def _schedule(self, cfg: PhaseConfig) -> tuple[int, int]:
+        return cfg.train_epochs or self.train_base.epochs, cfg.save_every or self.train_base.save_every
 
     def _weights(self, model: Model) -> str:
         return ";".join(f"{role}={w.ref}" for role, w in sorted(self.weights[model].items()))
@@ -163,11 +173,14 @@ class Pilot:
     def _trains(self, name: str, cfg: PhaseConfig) -> tuple[TrainSpec, ...]:
         base = self.train_base
         ids = self.development[: cfg.identities]
+        epochs, every = self._schedule(cfg)
         spec = lambda model, identity, caption, rank, lr: TrainSpec(
-            model, self._weights(model), identity, caption, rank, base.alpha, lr, base.epochs, base.save_every
+            model, self._weights(model), identity, caption, rank, base.alpha, lr, epochs, every
         )
         if name == "nativos":
             return ()
+        if name == "humo":
+            return tuple(spec(m, i, "A", base.rank, base.lr[m]) for m in MODELS for i in ids)
         if name == "sonda_hidream":
             return tuple(spec("hidream", i, "A", base.rank, base.lr["hidream"]) for i in ids)
         if name == "captions":
