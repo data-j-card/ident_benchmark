@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 
@@ -37,7 +38,7 @@ def test_native_phase_covers_both_reference_arms_for_every_development_identity_
 def test_captions_phase_trains_both_variants_on_both_models(pilot):
     trains = pilot.phase("captions").trains
     assert {(t.model, t.caption) for t in trains} == {("qwen", "A"), ("qwen", "B"), ("hidream", "A"), ("hidream", "B")}
-    assert len(trains) == 8
+    assert len(trains) == 12
 
 
 def test_hyperparameter_phase_refuses_to_run_before_a_caption_is_chosen(pilot):
@@ -62,7 +63,7 @@ def test_a_lora_image_records_the_checkpoint_it_was_generated_from(pilot, tmp_pa
     runner(pilot, tmp_path).run(pilot.phase("sonda_hidream"))
     record = json.loads(next((tmp_path / "imagenes").glob("*.json")).read_text())
     assert record["job"]["arm"] == "hidream_lora"
-    assert record["job"]["epoch"] == 16
+    assert record["job"]["epoch"] == 200
     assert record["refs"] == []
 
 
@@ -80,7 +81,7 @@ def test_each_configuration_is_generated_in_one_batch_with_its_own_checkpoint(pi
     runner(pilot, tmp_path, backend).run(phase)
     keys = [{r.job.config_key for r in b.requests} for b in backend.batches]
     assert all(len(k) == 1 for k in keys)
-    assert len(backend.batches) == len({j.config_key for j in phase.gens}) == 16
+    assert len(backend.batches) == len({j.config_key for j in phase.gens}) == 48
     assert sum(len(b.requests) for b in backend.batches) == len(phase.gens)
     for b in backend.batches:
         job = b.requests[0].job
@@ -132,3 +133,54 @@ def test_repeats_of_a_native_job_are_different_images(pilot, tmp_path):
     assert replace(first, repeat=1) == second
     pixels = [(tmp_path / "imagenes" / f"{j.id}.png").read_bytes() for j in (first, second)]
     assert pixels[0] != pixels[1]
+
+
+class TimelineBackend(FakeBackend):
+    def __init__(self):
+        self.events = []
+
+    def train(self, spec, items, out):
+        self.events.append(("train", spec.id))
+        return super().train(spec, items, out)
+
+    def generate(self, batch):
+        self.events.append(("generate", batch.requests[0].job.train_id))
+        return super().generate(batch)
+
+
+def test_each_lora_generates_its_images_before_the_next_one_trains(pilot, tmp_path):
+    backend = TimelineBackend()
+    runner(pilot, tmp_path, backend).run(pilot.phase("humo"))
+    trained = [i for kind, i in backend.events if kind == "train"]
+    for current, following in pairwise(trained):
+        between = backend.events[backend.events.index(("train", current)) + 1:
+                                 backend.events.index(("train", following))]
+        assert ("generate", current) in between
+
+
+def drop_weights(tmp_path):
+    for weights in (tmp_path / "entrenamientos").glob("*/*.safetensors"):
+        weights.unlink()
+
+
+def test_a_lora_whose_images_are_all_done_is_not_retrained_without_its_weights(pilot, tmp_path):
+    runner(pilot, tmp_path).run(pilot.phase("sonda_hidream"))
+    drop_weights(tmp_path)
+    backend = TimelineBackend()
+    runner(pilot, tmp_path, backend).run(pilot.phase("sonda_hidream"))
+    assert backend.events == []
+
+
+def test_a_lora_missing_weights_and_images_is_retrained_and_all_its_images_come_from_one_training(pilot, tmp_path):
+    phase = pilot.phase("sonda_hidream")
+    runner(pilot, tmp_path).run(phase)
+    drop_weights(tmp_path)
+    lost = next((tmp_path / "imagenes").glob("*.json"))
+    lost.with_suffix(".png").unlink()
+    lost.unlink()
+    backend = TimelineBackend()
+    runner(pilot, tmp_path, backend).run(phase)
+    assert [kind for kind, _ in backend.events] == ["train", "generate"]
+    assert len(list((tmp_path / "imagenes").glob("*.png"))) == len(phase.gens)
+    stamp = (tmp_path / "entrenamientos" / phase.trains[0].id / "resultado.json").stat().st_mtime_ns
+    assert all(p.stat().st_mtime_ns >= stamp for p in (tmp_path / "imagenes").glob("*.png"))

@@ -43,3 +43,45 @@ def test_each_model_trains_with_its_own_recommended_learning_rate():
     hiper = replace(pilot, phases={**pilot.phases, "hiper": replace(pilot.phases["hiper"], caption="A")})
     grid = {(t.model, t.lr) for t in hiper.phase("hiper").trains}
     assert grid == {("qwen", 5e-5), ("qwen", 1e-4), ("hidream", 4e-5), ("hidream", 1e-4)}
+
+
+def test_an_evaluated_epoch_without_a_saved_checkpoint_fails_when_the_phase_is_built():
+    pilot = Pilot.load()
+    unsaved = replace(pilot, phases={**pilot.phases, "captions": replace(pilot.phases["captions"], epochs=(16, 200))})
+    with pytest.raises(ValueError, match=r"\[16\]"):
+        unsaved.phase("captions")
+
+
+def test_every_rank_in_the_grid_trains_with_the_same_alpha():
+    pilot = Pilot.load()
+    hiper = replace(pilot, phases={**pilot.phases, "hiper": replace(pilot.phases["hiper"], caption="A")})
+    trains = hiper.phase("hiper").trains
+    assert {t.rank for t in trains} == {16, 32}
+    assert {t.alpha for t in trains} == {16}
+
+
+def test_the_smoke_phase_trains_one_short_lora_per_model_and_exercises_every_arm():
+    phase = Pilot.load().phase("humo")
+    assert {(t.model, t.epochs, t.save_every) for t in phase.trains} == {("qwen", 10, 5), ("hidream", 10, 5)}
+    assert {g.arm for g in phase.gens} == {"qwen_referencias", "hidream_referencias", "qwen_lora", "hidream_lora"}
+    assert {g.epoch for g in phase.gens if g.train_id} == {5, 10}
+    assert {g.scenario for g in phase.gens} == {"P01"}
+
+
+def test_a_phase_naming_an_unknown_scenario_fails_when_built():
+    pilot = Pilot.load()
+    typo = replace(pilot, phases={**pilot.phases, "humo": replace(pilot.phases["humo"], scenarios=("P99",))})
+    with pytest.raises(ValueError, match="P99"):
+        typo.phase("humo")
+
+
+def test_a_phase_knows_its_models_and_splits_into_one_phase_per_model():
+    pilot = Pilot.load()
+    assert pilot.phase("sonda_hidream").models == {"hidream"}
+    humo = pilot.phase("humo")
+    assert humo.models == {"qwen", "hidream"}
+    qwen, hidream = humo.only("qwen"), humo.only("hidream")
+    assert qwen.models == {"qwen"} and hidream.models == {"hidream"}
+    assert set(qwen.trains) | set(hidream.trains) == set(humo.trains)
+    assert set(qwen.gens) | set(hidream.gens) == set(humo.gens)
+    assert pilot.phase("sonda_hidream").only("qwen").models == frozenset()

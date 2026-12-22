@@ -22,8 +22,10 @@ class TrainSpec:
     identity: str
     caption: Variant
     rank: int
+    alpha: int
     lr: float
     epochs: int
+    save_every: int
 
     @property
     def id(self) -> str:

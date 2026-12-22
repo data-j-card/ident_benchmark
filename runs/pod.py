@@ -8,8 +8,18 @@ from dataclasses import replace
 from pathlib import Path
 
 from benchid.paths import REPO, TUFTS
-from benchid.plan import Pilot
-from benchid.pod import Commands, LocalCloud, LocalRemote, PodConfig, Runpod, Ssh, pod_commands, run_session
+from benchid.plan import MODELS, Pilot
+from benchid.pod import (
+    Commands,
+    LocalCloud,
+    LocalRemote,
+    PodConfig,
+    Runpod,
+    Ssh,
+    pod_commands,
+    run_session,
+    stage_results,
+)
 from benchid.splits import stage_inputs
 
 
@@ -20,8 +30,7 @@ def bundle(dest: Path, identities: list[str], out: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / name, target)
     stage_inputs(identities, TUFTS, dest / "fotos")
-    if out.exists():
-        shutil.copytree(out, dest / "salidas", dirs_exist_ok=True)
+    stage_results(out, dest / "salidas")
 
 
 def main() -> None:
@@ -29,11 +38,16 @@ def main() -> None:
     parser.add_argument("fases", nargs="+")
     parser.add_argument("--backend", default="musubi")
     parser.add_argument("--salidas", type=Path, default=Path("salidas"))
+    parser.add_argument("--modelo", choices=MODELS)
     parser.add_argument("--simular", action="store_true")
     args = parser.parse_args()
 
-    pilot, cfg = Pilot.load(), PodConfig.load()
+    pilot, cfg = Pilot.load(), PodConfig.load().for_phases(args.fases)
     phases = [pilot.phase(f) for f in args.fases]
+    phases = [p.only(args.modelo) for p in phases] if args.modelo else phases
+    models = frozenset().union(*(p.models for p in phases))
+    if not models:
+        sys.exit(f"{' '.join(args.fases)} no tiene trabajos para {args.modelo}")
     identities = sorted({j.identity for p in phases for j in (*p.trains, *p.gens)}, key=int)
     with tempfile.TemporaryDirectory() as tmp:
         staged = Path(tmp) / "paquete"
@@ -43,13 +57,19 @@ def main() -> None:
             cfg = replace(cfg, root=remote_root.as_posix())
             code = f"{cfg.root}/benchid"
             commands = Commands(None, f"cd {code} && {Path(sys.executable).as_posix()} runs/piloto.py "
-                                      f"{' '.join(args.fases)} --backend falso --salidas {cfg.root}/salidas "
+                                      f"{' '.join(args.fases)} --backend falso{f' --modelo {args.modelo}' if args.modelo else ''} "
+                                      f"--salidas {cfg.root}/salidas "
                                       f"--fotos {cfg.root}/fotos")
             cloud, connect = LocalCloud(), lambda endpoint: LocalRemote()
         else:
-            commands = pod_commands(cfg, args.fases, args.backend)
-            cloud, connect = Runpod(os.environ["RUNPOD_API_KEY"]), lambda endpoint: Ssh(endpoint, cfg.ssh_key)
-        record = run_session(cfg, cloud, connect, staged, args.salidas, commands, name="benchid-" + "-".join(args.fases))
+            commands = pod_commands(cfg, args.fases, args.backend, models, args.modelo)
+            if not (key := os.environ.get("RUNPOD_API_KEY")):
+                sys.exit("RUNPOD_API_KEY no esta definida en este entorno")
+            runpod = Runpod(key)
+            runpod.require_ssh_key(Path(f"{cfg.ssh_key}.pub"))
+            cloud, connect = runpod, lambda endpoint: Ssh(endpoint, cfg.ssh_key)
+        print(f"modelos: {', '.join(sorted(models))}; tope de la sesion: {cfg.max_hours:g} h", flush=True)
+        record = run_session(cfg, cloud, connect, staged, args.salidas, commands, name="benchid-" + "-".join([*args.fases, *([args.modelo] if args.modelo else [])]))
     for stage in record["etapas"]:
         print(f"{stage['etapa']:<12} {stage['fin'] - stage['inicio']:8.1f} s")
     print(f"sesion {record['pod']}: {record['etapas'][-1]['segundos_totales']:.1f} s de punta a punta")

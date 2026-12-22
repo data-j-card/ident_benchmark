@@ -32,8 +32,10 @@ file = "checkpoints/hidream_o1_image_bf16.safetensors"
 
 [entrenamiento_base]
 rank = 16
+alpha = 16
 lr = { qwen = 5e-5, hidream = 4e-5 }
-epochs = 16
+epochs = 200
+save_every = 50
 
 [datos_entrenamiento]
 resolucion = [1024, 1024]
@@ -54,6 +56,14 @@ pasos = 50
 guia = 5.0
 desplazamiento = 3.0
 
+[fases.humo]
+brazos = ["qwen_referencias", "hidream_referencias"]
+identidades = 2
+escenarios = ["P01"]
+epocas_entrenamiento = 10
+guardar_cada = 5
+epocas_evaluadas = [5, 10]
+
 [fases.nativos]
 brazos = ["qwen_referencias", "hidream_referencias"]
 
@@ -61,11 +71,11 @@ brazos = ["qwen_referencias", "hidream_referencias"]
 identidades = 1
 
 [fases.captions]
-identidades = 2
-epocas_evaluadas = [8, 16]
+identidades = 3
+epocas_evaluadas = [50, 100, 150, 200]
 
 [fases.hiper]
-identidades = 2
+identidades = 3
 rangos = [16, 32]
 tasas = { qwen = [5e-5, 1e-4], hidream = [4e-5, 1e-4] }
-epocas_evaluadas = [8, 16]
+epocas_evaluadas = [50, 100, 150, 200]
