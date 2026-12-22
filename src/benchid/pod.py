@@ -9,9 +9,9 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Protocol, TypeVar
@@ -49,6 +49,7 @@ class PodConfig:
     parallel_downloads: int
     poll_seconds: float
     offline_minutes: float
+    phase_hours: Mapping[str, float]
 
     @classmethod
     def load(cls, configs: Path = CONFIGS) -> "PodConfig":
@@ -57,7 +58,11 @@ class PodConfig:
                    raw["raiz"], raw["minutos_entre_descargas"], raw["minutos_de_arranque"],
                    raw["minutos_de_gracia"], str(Path(raw["llave_ssh"]).expanduser()), raw["huggingface_hub"], tuple(raw["torch"]),
                    raw["indice_torch"], raw["descargas_simultaneas"], raw["segundos_entre_sondeos"],
-                   raw["minutos_sin_conexion"])
+                   raw["minutos_sin_conexion"], dict(raw["horas_por_fase"]))
+
+    def for_phases(self, phases: Iterable[str]) -> "PodConfig":
+        hours = sum(self.phase_hours.get(p, self.max_hours) for p in phases)
+        return replace(self, max_hours=min(self.max_hours, hours))
 
 
 @dataclass(frozen=True)
@@ -331,7 +336,8 @@ def run_session(
     t0 = clock()
     created = cloud.create(cfg, name)
     session = Session(out / "sesiones" / f"{created.pod_id}.json",
-                      {"pod": created.pod_id, "gpu": created.gpu, "usd_por_hora": created.usd_per_hour})
+                      {"pod": created.pod_id, "gpu": created.gpu, "usd_por_hora": created.usd_per_hour,
+                       "horas_maximas": cfg.max_hours})
     session.stage("crear", t0, clock())
     root, remote_out = cfg.root, f"{cfg.root}/salidas"
     link, deadline = Link(cfg, clock, sleep, tell), t0 + cfg.max_hours * 3600

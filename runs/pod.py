@@ -32,7 +32,7 @@ def main() -> None:
     parser.add_argument("--simular", action="store_true")
     args = parser.parse_args()
 
-    pilot, cfg = Pilot.load(), PodConfig.load()
+    pilot, cfg = Pilot.load(), PodConfig.load().for_phases(args.fases)
     phases = [pilot.phase(f) for f in args.fases]
     identities = sorted({j.identity for p in phases for j in (*p.trains, *p.gens)}, key=int)
     with tempfile.TemporaryDirectory() as tmp:
@@ -53,6 +53,7 @@ def main() -> None:
             runpod = Runpod(key)
             runpod.require_ssh_key(Path(f"{cfg.ssh_key}.pub"))
             cloud, connect = runpod, lambda endpoint: Ssh(endpoint, cfg.ssh_key)
+        print(f"tope de la sesion: {cfg.max_hours:g} h", flush=True)
         record = run_session(cfg, cloud, connect, staged, args.salidas, commands, name="benchid-" + "-".join(args.fases))
     for stage in record["etapas"]:
         print(f"{stage['etapa']:<12} {stage['fin'] - stage['inicio']:8.1f} s")

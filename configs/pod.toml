@@ -14,3 +14,6 @@ indice_torch = "https://download.pytorch.org/whl/cu128"
 descargas_simultaneas = 4
 segundos_entre_sondeos = 30
 minutos_sin_conexion = 15
+
+[horas_por_fase]
+humo = 2
