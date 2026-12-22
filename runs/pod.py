@@ -48,7 +48,9 @@ def main() -> None:
             cloud, connect = LocalCloud(), lambda endpoint: LocalRemote()
         else:
             commands = pod_commands(cfg, args.fases, args.backend)
-            runpod = Runpod(os.environ["RUNPOD_API_KEY"])
+            if not (key := os.environ.get("RUNPOD_API_KEY")):
+                sys.exit("RUNPOD_API_KEY no esta definida en este entorno")
+            runpod = Runpod(key)
             runpod.require_ssh_key(Path(f"{cfg.ssh_key}.pub"))
             cloud, connect = runpod, lambda endpoint: Ssh(endpoint, cfg.ssh_key)
         record = run_session(cfg, cloud, connect, staged, args.salidas, commands, name="benchid-" + "-".join(args.fases))

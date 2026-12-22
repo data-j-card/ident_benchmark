@@ -24,6 +24,8 @@ from benchid.records import write_json
 API = "https://api.runpod.io/v2"
 DEAD = ("ERROR", "EXITED", "TERMINATED")
 RUNPOD_ENV = "/etc/rp_environment"
+TRANSIENT_HTTP = (429, 500, 502, 503, 504)
+API_ATTEMPTS = 5
 UNREACHABLE = (subprocess.CalledProcessError, OSError, tarfile.TarError)
 Argv = list[str]
 T = TypeVar("T")
@@ -104,17 +106,28 @@ def create_body(cfg: PodConfig, name: str, gpu: str, stop: str) -> dict:
 
 class Runpod:
     def __init__(self, key: str, opener: Callable = urllib.request.urlopen,
-                 clock: Callable[[], float] = time.time) -> None:
-        self.key, self.opener, self.clock = key, opener, clock
+                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> None:
+        self.key, self.opener, self.clock, self.sleep = key, opener, clock, sleep
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict | None:
-        request = urllib.request.Request(
-            f"{API}{path}", method=method, data=None if body is None else json.dumps(body).encode(),
-            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
-        )
-        with self.opener(request) as response:
-            raw = response.read()
-        return json.loads(raw) if raw else None
+        attempts = 1 if method == "POST" else API_ATTEMPTS
+        for attempt in range(1, attempts + 1):
+            request = urllib.request.Request(
+                f"{API}{path}", method=method, data=None if body is None else json.dumps(body).encode(),
+                headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
+            )
+            try:
+                with self.opener(request) as response:
+                    raw = response.read()
+                return json.loads(raw) if raw else None
+            except urllib.error.HTTPError as e:
+                if e.code not in TRANSIENT_HTTP or attempt == attempts:
+                    raise
+            except (urllib.error.URLError, OSError):
+                if attempt == attempts:
+                    raise
+            self.sleep(5 * 2 ** (attempt - 1))
+        raise AssertionError("unreachable")
 
     def require_ssh_key(self, public_key: Path) -> None:
         mine = public_key.read_text(encoding="utf-8").split()[1]
@@ -144,7 +157,11 @@ class Runpod:
         return Endpoint(direct["host"], int(direct["port"]), direct["username"])
 
     def delete(self, pod_id: str) -> None:
-        self._call("DELETE", f"/pods/{pod_id}")
+        try:
+            self._call("DELETE", f"/pods/{pod_id}")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
 
 
 def detached(command: str, log: str, rc: str) -> str:
@@ -363,7 +380,14 @@ def run_session(
             session.stage("descarga", t, clock())
     finally:
         t = clock()
-        cloud.delete(created.pod_id)
+        try:
+            cloud.delete(created.pod_id)
+        except Exception:
+            tell(f"\n{'!' * 72}\nEL POD {created.pod_id} NO SE PUDO BORRAR Y SIGUE COBRANDO.\n"
+                 f"Borralo a mano en https://console.runpod.io/pods. Si no, se detiene solo en stopAt "
+                 f"({cfg.max_hours:g} h + arranque + gracia) y queda detenido sin cobrar GPU.\n{'!' * 72}")
+            session.stage("eliminacion_fallida", t, clock(), segundos_totales=clock() - t0)
+            raise
         session.stage("eliminacion", t, clock(), segundos_totales=clock() - t0)
     return session.record
 
