@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from benchid.plan import Pilot
+from benchid.plan import MODELS, Pilot
 from benchid.pod import (
     Commands,
     Endpoint,
@@ -148,7 +148,7 @@ class RecordingRemote:
 def test_a_session_records_every_stage_and_deletes_the_pod(cfg, tmp_path):
     remote = RecordingRemote()
     cloud = FakeCloud()
-    commands = pod_commands(cfg, ["nativos"], "musubi")
+    commands = pod_commands(cfg, ["nativos"], "musubi", MODELS)
     record = run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, commands, "t", sleep=lambda s: None)
     assert [s["etapa"] for s in record["etapas"]] == [
         "crear", "arranque", "subida", "preparacion", "corrida", "descarga", "eliminacion"]
@@ -162,7 +162,7 @@ def test_a_session_records_every_stage_and_deletes_the_pod(cfg, tmp_path):
 def test_a_failed_run_still_pulls_the_results_and_deletes_the_pod(cfg, tmp_path):
     remote, cloud = RecordingRemote(fail_on="piloto.py"), FakeCloud(0)
     with pytest.raises(RuntimeError, match="corrida exited with 1"):
-        run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, pod_commands(cfg, ["nativos"], "musubi"),
+        run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, pod_commands(cfg, ["nativos"], "musubi", MODELS),
                     "t", sleep=lambda s: None)
     assert remote.calls[-1][0] == "pull"
     assert cloud.deleted == ["pod1"]
@@ -220,7 +220,7 @@ def test_pod_paths_match_the_musubi_backend_settings(cfg):
     pod = tomllib.loads((Path(__file__).parents[1] / "configs" / "musubi.toml").read_text(encoding="utf-8"))["pod"]
     assert pod["python"] == f"{cfg.root}/musubi-tuner/.venv/bin/python"
     assert pod["hub"] == f"{cfg.root}/hub"
-    assert pod["python"] in pod_commands(cfg, ["nativos"], "musubi").run
+    assert pod["python"] in pod_commands(cfg, ["nativos"], "musubi", MODELS).run
 
 
 class Clock:

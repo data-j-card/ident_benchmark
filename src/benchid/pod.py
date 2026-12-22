@@ -18,7 +18,7 @@ from typing import Protocol, TypeVar
 
 from benchid.hub import Pinned, download_argv, pin_main, pinned_for
 from benchid.paths import CONFIGS
-from benchid.plan import MODELS, Pilot
+from benchid.plan import MODELS, Model, Pilot
 from benchid.records import write_json
 
 API = "https://api.runpod.io/v2"
@@ -275,12 +275,14 @@ class Commands:
     watchdog: str | None = None
 
 
-def pod_commands(cfg: PodConfig, phases: list[str], backend: str) -> Commands:
+def pod_commands(cfg: PodConfig, phases: list[str], backend: str, models: Iterable[Model],
+                 only: Model | None = None) -> Commands:
     root = cfg.root
     code, python = f"{root}/benchid", f"{root}/musubi-tuner/.venv/bin/python"
+    pick = f" --modelo {only}" if only else ""
     return Commands(
-        f"cd {code} && PYTHONPATH=src python3 runs/pod_preparar.py",
-        f"cd {code} && {python} runs/piloto.py {' '.join(phases)} --backend {backend} "
+        f"cd {code} && PYTHONPATH=src python3 runs/pod_preparar.py --modelos {' '.join(sorted(models))}",
+        f"cd {code} && {python} runs/piloto.py {' '.join(phases)} --backend {backend}{pick} "
         f"--salidas {root}/salidas --fotos {root}/fotos",
         watchdog(cfg.max_hours),
     )
@@ -416,12 +418,12 @@ def install_steps(cfg: PodConfig, musubi_commit: str) -> tuple[Argv, Argv, list[
     return clone, hub_cli, rest
 
 
-def download_steps(cfg: PodConfig, pilot: Pilot, configs: Path = CONFIGS) -> list[Argv]:
-    hf, hub = f"{cfg.root}/musubi-tuner/.venv/bin/hf", Path(cfg.root) / "hub"
+def download_steps(cfg: PodConfig, pilot: Pilot, models: Iterable[Model], configs: Path = CONFIGS) -> list[Argv]:
+    hf, hub, used = f"{cfg.root}/musubi-tuner/.venv/bin/hf", Path(cfg.root) / "hub", sorted(models)
     weights = [download_argv(hf, hub, w.repo, w.revision, [w.file])
-               for m in MODELS for w in pilot.weights[m].values()]
+               for m in used for w in pilot.weights[m].values()]
     pins = [download_argv(hf, hub, p.repo, p.revision, sorted(p.sha256))
-            for m in MODELS for p in pinned_for(m, configs)]
+            for m in used for p in pinned_for(m, configs)]
     return weights + pins
 
 
@@ -430,11 +432,13 @@ def bootstrap(
     pilot: Pilot,
     musubi_commit: str,
     execute: Callable[[Argv], object],
+    models: Iterable[Model] = MODELS,
     configs: Path = CONFIGS,
     clock: Callable[[], float] = time.time,
     pin: Callable[[Path, Pinned], None] = pin_main,
 ) -> dict[str, float]:
     clone, hub_cli, rest = install_steps(cfg, musubi_commit)
+    used = sorted(models)
     t0 = clock()
     execute(clone)
     execute(hub_cli)
@@ -449,10 +453,10 @@ def bootstrap(
     with ThreadPoolExecutor(max_workers=cfg.parallel_downloads + 1) as pool:
         installing = pool.submit(install)
         t = clock()
-        list(pool.map(execute, download_steps(cfg, pilot, configs)))
+        list(pool.map(execute, download_steps(cfg, pilot, used, configs)))
         timings["descarga"] = clock() - t
         installing.result()
-    for m in MODELS:
+    for m in used:
         for p in pinned_for(m, configs):
             pin(Path(cfg.root) / "hub", p)
     timings["total"] = clock() - t0

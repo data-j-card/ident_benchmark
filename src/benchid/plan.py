@@ -39,6 +39,16 @@ class Phase:
     trains: tuple[TrainSpec, ...]
     gens: tuple[GenJob, ...]
 
+    @property
+    def models(self) -> frozenset[Model]:
+        used: set[Model] = {t.model for t in self.trains}
+        used.update(ARMS[g.arm].model for g in self.gens)
+        return frozenset(used)
+
+    def only(self, model: Model) -> "Phase":
+        return Phase(self.name, tuple(t for t in self.trains if t.model == model),
+                     tuple(g for g in self.gens if ARMS[g.arm].model == model))
+
 
 @dataclass(frozen=True)
 class TrainBase:
