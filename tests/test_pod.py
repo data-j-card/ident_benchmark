@@ -276,6 +276,38 @@ def test_a_failed_periodic_pull_does_not_stop_the_run(cfg, tmp_path):
     assert next(s for s in record["etapas"] if s["etapa"] == "corrida")["descargas_fallidas"] >= 1
 
 
+class StubbornCloud(FakeCloud):
+    def delete(self, pod_id):
+        raise urllib.error.URLError("down")
+
+
+def test_a_pod_that_cannot_be_deleted_is_announced_loudly(cfg, tmp_path):
+    said = []
+    with pytest.raises(urllib.error.URLError):
+        run_session(cfg, StubbornCloud(0), lambda ep: RecordingRemote(), tmp_path, tmp_path, Commands(None, "x"),
+                    "t", sleep=lambda s: None, tell=said.append)
+    assert "pod1" in said[-1] and "SIGUE COBRANDO" in said[-1]
+    stages = json.loads((tmp_path / "sesiones" / "pod1.json").read_text())["etapas"]
+    assert stages[-1]["etapa"] == "eliminacion_fallida"
+
+
+def test_idempotent_api_calls_retry_transient_failures_and_creation_does_not(cfg):
+    waits = []
+    api = FakeApi([503, 502, None])
+    Runpod("key", api, sleep=waits.append).delete("abc")
+    assert [r[0] for r in api.requests] == ["DELETE"] * 3 and waits == [5, 10]
+    with pytest.raises(urllib.error.HTTPError):
+        Runpod("key", FakeApi([503] * 5), sleep=lambda s: None).delete("abc")
+    Runpod("key", FakeApi([404]), sleep=lambda s: None).delete("gone")
+    with pytest.raises(urllib.error.HTTPError):
+        Runpod("key", FakeApi([401]), sleep=lambda s: None).endpoint("abc")
+    single = replace(cfg, gpus=cfg.gpus[:1])
+    api = FakeApi([503])
+    with pytest.raises(RuntimeError, match="no GPU"):
+        Runpod("key", api, sleep=lambda s: None).create(single, "p")
+    assert len(api.requests) == 1
+
+
 @pytest.mark.skipif(shutil.which("setsid") is None, reason="needs setsid, as on the pod")
 def test_a_detached_command_outlives_its_launcher_and_reports_its_exit_code(tmp_path):
     from benchid.pod import detached
