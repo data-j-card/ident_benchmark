@@ -308,6 +308,12 @@ def test_idempotent_api_calls_retry_transient_failures_and_creation_does_not(cfg
     assert len(api.requests) == 1
 
 
+def test_a_phase_cap_only_ever_lowers_the_session_cap(cfg):
+    assert cfg.for_phases(["humo"]).max_hours == cfg.phase_hours["humo"] < cfg.max_hours
+    assert cfg.for_phases(["captions"]).max_hours == cfg.max_hours
+    assert cfg.for_phases(["humo", "nativos"]).max_hours == cfg.max_hours
+
+
 @pytest.mark.skipif(shutil.which("setsid") is None, reason="needs setsid, as on the pod")
 def test_a_detached_command_outlives_its_launcher_and_reports_its_exit_code(tmp_path):
     from benchid.pod import detached
