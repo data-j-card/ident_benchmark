@@ -113,13 +113,21 @@ class FakeCloud:
 
 
 class RecordingRemote:
-    def __init__(self, fail_on=None):
-        self.calls, self.fail_on = [], fail_on
+    def __init__(self, fail_on=None, polls_while_running=1):
+        self.calls, self.fail_on, self.started = [], fail_on, {}
+        self.polls = polls_while_running
 
     def run(self, command):
         self.calls.append(("run", command))
-        if self.fail_on and self.fail_on in command:
-            raise RuntimeError("boom")
+
+    def start(self, command, log, rc):
+        self.calls.append(("start", command))
+        self.started[rc] = [self.polls, 1 if self.fail_on and self.fail_on in command else 0]
+
+    def status(self, rc):
+        left, code = self.started[rc]
+        self.started[rc][0] -= 1
+        return None if left > 0 else code
 
     def push(self, local, remote):
         self.calls.append(("push", remote))
@@ -136,7 +144,7 @@ def test_a_session_records_every_stage_and_deletes_the_pod(cfg, tmp_path):
     assert [s["etapa"] for s in record["etapas"]] == [
         "crear", "arranque", "subida", "preparacion", "corrida", "descarga", "eliminacion"]
     assert cloud.deleted == ["pod1"]
-    assert [c[0] for c in remote.calls] == ["push", "run", "run", "run", "pull"]
+    assert [c[0] for c in remote.calls] == ["push", "run", "start", "start", "pull"]
     assert "sleep 21600" in remote.calls[1][1] and "DELETE" in remote.calls[1][1]
     assert remote.calls[1][1].index("/etc/rp_environment") < remote.calls[1][1].index("curl")
     assert json.loads((tmp_path / "sesiones" / "pod1.json").read_text())["gpu"] == cfg.gpus[0]
@@ -144,7 +152,7 @@ def test_a_session_records_every_stage_and_deletes_the_pod(cfg, tmp_path):
 
 def test_a_failed_run_still_pulls_the_results_and_deletes_the_pod(cfg, tmp_path):
     remote, cloud = RecordingRemote(fail_on="piloto.py"), FakeCloud(0)
-    with pytest.raises(RuntimeError, match="boom"):
+    with pytest.raises(RuntimeError, match="corrida exited with 1"):
         run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, pod_commands(cfg, ["nativos"], "musubi"),
                     "t", sleep=lambda s: None)
     assert remote.calls[-1][0] == "pull"
@@ -164,7 +172,7 @@ def test_local_remote_round_trip_brings_back_what_the_pod_wrote(cfg, tmp_path):
     (bundle / "benchid").mkdir(parents=True)
     (bundle / "benchid" / "x.txt").write_text("hola")
     local = replace(cfg, root=pod.as_posix())
-    copy = (f"import pathlib, shutil; d = pathlib.Path('{pod.as_posix()}/salidas'); d.mkdir(); "
+    copy = (f"import pathlib, shutil; d = pathlib.Path('{pod.as_posix()}/salidas'); d.mkdir(exist_ok=True); "
             f"shutil.copy('{pod.as_posix()}/benchid/x.txt', d / 'y.txt')")
     write = f'"{Path(sys.executable).as_posix()}" -c "{copy}"'
     from benchid.pod import LocalCloud

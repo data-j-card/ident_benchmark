@@ -12,3 +12,5 @@ huggingface_hub = "huggingface-hub==1.32.0"
 torch = ["torch==2.8.0", "torchvision==0.23.0"]
 indice_torch = "https://download.pytorch.org/whl/cu128"
 descargas_simultaneas = 4
+segundos_entre_sondeos = 30
+minutos_sin_conexion = 15

@@ -2,6 +2,7 @@ import json
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -12,8 +13,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Protocol
+from pathlib import Path, PurePosixPath
+from typing import Protocol, TypeVar
 
 from benchid.hub import Pinned, download_argv, pin_main, pinned_for
 from benchid.paths import CONFIGS
@@ -23,7 +24,9 @@ from benchid.records import write_json
 API = "https://api.runpod.io/v2"
 DEAD = ("ERROR", "EXITED", "TERMINATED")
 RUNPOD_ENV = "/etc/rp_environment"
+UNREACHABLE = (subprocess.CalledProcessError, OSError, tarfile.TarError)
 Argv = list[str]
+T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,8 @@ class PodConfig:
     torch: tuple[str, ...]
     torch_index: str
     parallel_downloads: int
+    poll_seconds: float
+    offline_minutes: float
 
     @classmethod
     def load(cls, configs: Path = CONFIGS) -> "PodConfig":
@@ -49,7 +54,8 @@ class PodConfig:
         return cls(raw["imagen"], tuple(raw["gpus"]), raw["nube"], raw["disco_gb"], raw["horas_maximas"],
                    raw["raiz"], raw["minutos_entre_descargas"], raw["minutos_de_arranque"],
                    raw["minutos_de_gracia"], str(Path(raw["llave_ssh"]).expanduser()), raw["huggingface_hub"], tuple(raw["torch"]),
-                   raw["indice_torch"], raw["descargas_simultaneas"])
+                   raw["indice_torch"], raw["descargas_simultaneas"], raw["segundos_entre_sondeos"],
+                   raw["minutos_sin_conexion"])
 
 
 @dataclass(frozen=True)
@@ -76,6 +82,10 @@ class Cloud(Protocol):
 
 class Remote(Protocol):
     def run(self, command: str) -> None: ...
+
+    def start(self, command: str, log: str, rc: str) -> None: ...
+
+    def status(self, rc: str) -> int | None: ...
 
     def push(self, local: Path, remote: str) -> None: ...
 
@@ -137,13 +147,29 @@ class Runpod:
         self._call("DELETE", f"/pods/{pod_id}")
 
 
+def detached(command: str, log: str, rc: str) -> str:
+    q = shlex.quote
+    body = f"( {command} ); echo $? > {q(rc)}.tmp && mv {q(rc)}.tmp {q(rc)}"
+    return (f"[ -e {q(rc)}.inicio ] || {{ touch {q(rc)}.inicio && mkdir -p {q(str(PurePosixPath(log).parent))} && "
+            f"setsid nohup sh -c {q(body)} > {q(log)} 2>&1 < /dev/null & }}")
+
+
 class Ssh:
     def __init__(self, endpoint: Endpoint, key: str) -> None:
         self.base = ["ssh", "-i", key, "-p", str(endpoint.port), "-o", "StrictHostKeyChecking=accept-new",
-                     "-o", "ServerAliveInterval=30", f"{endpoint.user}@{endpoint.host}"]
+                     "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4",
+                     f"{endpoint.user}@{endpoint.host}"]
 
     def run(self, command: str) -> None:
         subprocess.run([*self.base, command], check=True)
+
+    def start(self, command: str, log: str, rc: str) -> None:
+        self.run(detached(command, log, rc))
+
+    def status(self, rc: str) -> int | None:
+        done = subprocess.run([*self.base, f"cat {shlex.quote(rc)} 2>/dev/null || true"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        return int(done) if done else None
 
     def push(self, local: Path, remote: str) -> None:
         q = shlex.quote(remote)
@@ -180,8 +206,21 @@ class LocalCloud:
 
 
 class LocalRemote:
+    def __init__(self) -> None:
+        self.running: dict[str, subprocess.Popen] = {}
+
     def run(self, command: str) -> None:
         subprocess.run(command, shell=True, check=True)
+
+    def start(self, command: str, log: str, rc: str) -> None:
+        if rc in self.running:
+            return
+        Path(log).parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "w", encoding="utf-8") as sink:
+            self.running[rc] = subprocess.Popen(command, shell=True, stdout=sink, stderr=subprocess.STDOUT)
+
+    def status(self, rc: str) -> int | None:
+        return self.running[rc].poll()
 
     def push(self, local: Path, remote: str) -> None:
         shutil.copytree(local, remote, dirs_exist_ok=True)
@@ -225,6 +264,41 @@ def pod_commands(cfg: PodConfig, phases: list[str], backend: str) -> Commands:
     )
 
 
+def warn(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+@dataclass
+class Link:
+    cfg: PodConfig
+    clock: Callable[[], float]
+    sleep: Callable[[float], None]
+    tell: Callable[[str], None]
+
+    def patiently(self, action: Callable[[], T], what: str) -> T:
+        lost: float | None = None
+        while True:
+            try:
+                return action()
+            except UNREACHABLE as e:
+                now = self.clock()
+                lost = now if lost is None else lost
+                if now - lost > self.cfg.offline_minutes * 60:
+                    raise
+                self.tell(f"{what}: sin conexion con el pod ({e}); reintento en {self.cfg.poll_seconds:g} s")
+                self.sleep(self.cfg.poll_seconds)
+
+    def run_detached(self, remote: Remote, stage: str, command: str, deadline: float) -> None:
+        log, rc = f"{self.cfg.root}/salidas/sesiones/{stage}.log", f"{self.cfg.root}/{stage}.rc"
+        self.patiently(lambda: remote.start(command, log, rc), stage)
+        while (code := self.patiently(lambda: remote.status(rc), stage)) is None:
+            if self.clock() > deadline:
+                raise TimeoutError(f"{stage} still running after {self.cfg.max_hours:g} h")
+            self.sleep(self.cfg.poll_seconds)
+        if code:
+            raise RuntimeError(f"{stage} exited with {code}; see salidas/sesiones/{stage}.log")
+
+
 def run_session(
     cfg: PodConfig,
     cloud: Cloud,
@@ -235,6 +309,7 @@ def run_session(
     name: str,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
+    tell: Callable[[str], None] = warn,
 ) -> dict:
     t0 = clock()
     created = cloud.create(cfg, name)
@@ -242,6 +317,7 @@ def run_session(
                       {"pod": created.pod_id, "gpu": created.gpu, "usd_por_hora": created.usd_per_hour})
     session.stage("crear", t0, clock())
     root, remote_out = cfg.root, f"{cfg.root}/salidas"
+    link, deadline = Link(cfg, clock, sleep, tell), t0 + cfg.max_hours * 3600
     try:
         t = clock()
         endpoint = cloud.endpoint(created.pod_id)
@@ -254,32 +330,36 @@ def run_session(
         remote = connect(endpoint)
 
         t = clock()
-        remote.push(bundle, root)
+        link.patiently(lambda: remote.push(bundle, root), "subida")
         session.stage("subida", t, clock())
-        if commands.watchdog:
-            remote.run(commands.watchdog)
+        if (timer := commands.watchdog) is not None:
+            link.patiently(lambda: remote.run(timer), "temporizador")
 
         if commands.prepare:
             t = clock()
-            remote.run(commands.prepare)
+            link.run_detached(remote, "preparacion", commands.prepare, deadline)
             session.stage("preparacion", t, clock())
 
-        t, done = clock(), threading.Event()
+        t, done, failed_pulls = clock(), threading.Event(), []
 
         def pull_while_running() -> None:
             while not done.wait(cfg.pull_minutes * 60):
-                remote.pull(remote_out, out)
+                try:
+                    remote.pull(remote_out, out)
+                except UNREACHABLE as e:
+                    failed_pulls.append(clock())
+                    tell(f"descarga periodica fallida ({e}); sigue la corrida")
 
         puller = threading.Thread(target=pull_while_running, daemon=True)
         puller.start()
         try:
-            remote.run(commands.run)
+            link.run_detached(remote, "corrida", commands.run, deadline)
         finally:
             done.set()
             puller.join()
-            session.stage("corrida", t, clock())
+            session.stage("corrida", t, clock(), descargas_fallidas=len(failed_pulls))
             t = clock()
-            remote.pull(remote_out, out)
+            link.patiently(lambda: remote.pull(remote_out, out), "descarga")
             session.stage("descarga", t, clock())
     finally:
         t = clock()
