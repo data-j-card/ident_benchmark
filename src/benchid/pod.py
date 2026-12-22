@@ -401,8 +401,12 @@ def run_session(
 def install_steps(cfg: PodConfig, musubi_commit: str) -> tuple[Argv, Argv, list[Argv]]:
     root = cfg.root
     musubi, venv = f"{root}/musubi-tuner", f"{root}/musubi-tuner/.venv/bin"
-    clone = ["sh", "-c", (f"test -d {musubi}/.git || git clone https://github.com/kohya-ss/musubi-tuner {musubi}; "
-                          f"git -C {musubi} checkout {musubi_commit} && python3 -m venv {musubi}/.venv")]
+    apt = "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq"
+    make_venv = f"python3 -m venv {musubi}/.venv"
+    clone = ["sh", "-c", (f"{{ command -v git >/dev/null && command -v curl >/dev/null || {{ {apt} git curl; }}; }} && "
+                          f"{{ test -d {musubi}/.git || git clone https://github.com/kohya-ss/musubi-tuner {musubi}; }} && "
+                          f"git -C {musubi} checkout {musubi_commit} && "
+                          f"{{ {make_venv} || {{ {apt} python3-venv && rm -rf {musubi}/.venv && {make_venv}; }}; }}")]
     hub_cli = [f"{venv}/pip", "install", cfg.hub_cli]
     rest = [
         [f"{venv}/pip", "install", *cfg.torch, "--index-url", cfg.torch_index],
