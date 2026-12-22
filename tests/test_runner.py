@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 
@@ -132,3 +133,54 @@ def test_repeats_of_a_native_job_are_different_images(pilot, tmp_path):
     assert replace(first, repeat=1) == second
     pixels = [(tmp_path / "imagenes" / f"{j.id}.png").read_bytes() for j in (first, second)]
     assert pixels[0] != pixels[1]
+
+
+class TimelineBackend(FakeBackend):
+    def __init__(self):
+        self.events = []
+
+    def train(self, spec, items, out):
+        self.events.append(("train", spec.id))
+        return super().train(spec, items, out)
+
+    def generate(self, batch):
+        self.events.append(("generate", batch.requests[0].job.train_id))
+        return super().generate(batch)
+
+
+def test_each_lora_generates_its_images_before_the_next_one_trains(pilot, tmp_path):
+    backend = TimelineBackend()
+    runner(pilot, tmp_path, backend).run(pilot.phase("humo"))
+    trained = [i for kind, i in backend.events if kind == "train"]
+    for current, following in pairwise(trained):
+        between = backend.events[backend.events.index(("train", current)) + 1:
+                                 backend.events.index(("train", following))]
+        assert ("generate", current) in between
+
+
+def drop_weights(tmp_path):
+    for weights in (tmp_path / "entrenamientos").glob("*/*.safetensors"):
+        weights.unlink()
+
+
+def test_a_lora_whose_images_are_all_done_is_not_retrained_without_its_weights(pilot, tmp_path):
+    runner(pilot, tmp_path).run(pilot.phase("sonda_hidream"))
+    drop_weights(tmp_path)
+    backend = TimelineBackend()
+    runner(pilot, tmp_path, backend).run(pilot.phase("sonda_hidream"))
+    assert backend.events == []
+
+
+def test_a_lora_missing_weights_and_images_is_retrained_and_all_its_images_come_from_one_training(pilot, tmp_path):
+    phase = pilot.phase("sonda_hidream")
+    runner(pilot, tmp_path).run(phase)
+    drop_weights(tmp_path)
+    lost = next((tmp_path / "imagenes").glob("*.json"))
+    lost.with_suffix(".png").unlink()
+    lost.unlink()
+    backend = TimelineBackend()
+    runner(pilot, tmp_path, backend).run(phase)
+    assert [kind for kind, _ in backend.events] == ["train", "generate"]
+    assert len(list((tmp_path / "imagenes").glob("*.png"))) == len(phase.gens)
+    stamp = (tmp_path / "entrenamientos" / phase.trains[0].id / "resultado.json").stat().st_mtime_ns
+    assert all(p.stat().st_mtime_ns >= stamp for p in (tmp_path / "imagenes").glob("*.png"))
