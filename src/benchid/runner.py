@@ -48,15 +48,33 @@ class Runner:
         if spent >= cap:
             raise BudgetExhausted(f"spent USD {spent:.2f} of a USD {cap} cap")
 
+    def _done(self, job: GenJob) -> bool:
+        return (self.image_dir / f"{job.id}.json").exists()
+
     def run(self, phase: Phase) -> None:
+        self._generate_missing(phase.name, [j for j in phase.gens if j.train_id is None])
         for spec in phase.trains:
-            self._train(phase.name, spec)
+            jobs = [j for j in phase.gens if j.train_id == spec.id]
+            self._train(phase.name, spec, needs_weights=not all(self._done(j) for j in jobs))
+            self._generate_missing(phase.name, jobs)
+
+    def _generate_missing(self, phase: str, jobs: list[GenJob]) -> None:
         batches: dict[str, list[GenJob]] = {}
-        for job in phase.gens:
-            if not (self.image_dir / f"{job.id}.json").exists():
+        for job in jobs:
+            if not self._done(job):
                 batches.setdefault(job.config_key, []).append(job)
-        for jobs in batches.values():
-            self._generate(phase.name, jobs)
+        for batch in batches.values():
+            self._generate(phase, batch)
+
+    def _has_weights(self, folder: Path) -> bool:
+        trained = json.loads((folder / "resultado.json").read_text(encoding="utf-8"))
+        return all((folder / name).exists() for name in trained["checkpoints"].values())
+
+    def _discard_images(self, train_id: str) -> None:
+        for meta in self.image_dir.glob("*.json"):
+            if json.loads(meta.read_text(encoding="utf-8"))["job"]["train_id"] == train_id:
+                meta.with_suffix(".png").unlink(missing_ok=True)
+                meta.unlink()
 
     def _train_items(self, spec: TrainSpec) -> tuple[TrainItem, ...]:
         split = self.split_for(spec.identity)
@@ -69,10 +87,12 @@ class Runner:
             )
         return tuple(TrainItem(self.photos / p, training_text(subject, p, spec.caption), ()) for p in split.inputs)
 
-    def _train(self, phase: str, spec: TrainSpec) -> None:
+    def _train(self, phase: str, spec: TrainSpec, needs_weights: bool = True) -> None:
         folder = self.train_dir / spec.id
         if (folder / "resultado.json").exists():
-            return
+            if not needs_weights or self._has_weights(folder):
+                return
+            self._discard_images(spec.id)
         self._check_budget()
         folder.mkdir(exist_ok=True)
         result = self.backend.train(spec, self._train_items(spec), folder)
