@@ -9,7 +9,17 @@ from pathlib import Path
 
 from benchid.paths import REPO, TUFTS
 from benchid.plan import MODELS, Pilot
-from benchid.pod import Commands, LocalCloud, LocalRemote, PodConfig, Runpod, Ssh, pod_commands, run_session
+from benchid.pod import (
+    Commands,
+    LocalCloud,
+    LocalRemote,
+    PodConfig,
+    Runpod,
+    Ssh,
+    pod_commands,
+    run_session,
+    stage_results,
+)
 from benchid.splits import stage_inputs
 
 
@@ -20,8 +30,7 @@ def bundle(dest: Path, identities: list[str], out: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / name, target)
     stage_inputs(identities, TUFTS, dest / "fotos")
-    if out.exists():
-        shutil.copytree(out, dest / "salidas", dirs_exist_ok=True)
+    stage_results(out, dest / "salidas")
 
 
 def main() -> None:

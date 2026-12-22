@@ -27,6 +27,8 @@ RUNPOD_ENV = "/etc/rp_environment"
 TRANSIENT_HTTP = (429, 500, 502, 503, 504)
 API_ATTEMPTS = 5
 UNREACHABLE = (subprocess.CalledProcessError, OSError, tarfile.TarError)
+POD_ONLY = ("*.safetensors", "*.tmp.*", "cache")
+PULL_MARK = ".descarga"
 Argv = list[str]
 T = TypeVar("T")
 
@@ -176,6 +178,18 @@ def detached(command: str, log: str, rc: str) -> str:
             f"setsid nohup sh -c {q(body)} > {q(log)} 2>&1 < /dev/null & }}")
 
 
+def stage_results(out: Path, dest: Path) -> None:
+    if out.exists():
+        shutil.copytree(out, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*POD_ONLY, "*.png", "mlartifacts"))
+
+
+def changed_since_last_pull(remote: str) -> str:
+    skip = " ".join(f"! -name {shlex.quote(p)}" for p in POD_ONLY if p != "cache")
+    newer = f"$( [ -e {PULL_MARK}.ultima ] && echo -newer {PULL_MARK}.ultima )"
+    return (f"mkdir -p {shlex.quote(remote)} && cd {shlex.quote(remote)} && touch {PULL_MARK}.nueva && find . -type f {newer} {skip} "
+            f"! -path '*/cache/*' ! -name '{PULL_MARK}.*' -print0 | tar --null -cf - -T -")
+
+
 class Ssh:
     def __init__(self, endpoint: Endpoint, key: str) -> None:
         self.base = ["ssh", "-i", key, "-p", str(endpoint.port), "-o", "StrictHostKeyChecking=accept-new",
@@ -205,12 +219,13 @@ class Ssh:
 
     def pull(self, remote: str, local: Path) -> None:
         local.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.Popen([*self.base, f"tar -C {shlex.quote(remote)} -cf - ."], stdout=subprocess.PIPE)
+        proc = subprocess.Popen([*self.base, changed_since_last_pull(remote)], stdout=subprocess.PIPE)
         assert proc.stdout is not None
         with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
             tar.extractall(local, filter="data")
         if proc.wait():
             raise subprocess.CalledProcessError(proc.returncode, "pull")
+        self.run(f"cd {shlex.quote(remote)} && mv {PULL_MARK}.nueva {PULL_MARK}.ultima")
 
 
 class LocalCloud:
@@ -248,7 +263,7 @@ class LocalRemote:
         shutil.copytree(local, remote, dirs_exist_ok=True)
 
     def pull(self, remote: str, local: Path) -> None:
-        shutil.copytree(remote, local, dirs_exist_ok=True)
+        shutil.copytree(remote, local, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*POD_ONLY))
 
 
 def watchdog(max_hours: float) -> str:
