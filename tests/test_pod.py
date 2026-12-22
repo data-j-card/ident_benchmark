@@ -21,6 +21,7 @@ from benchid.pod import (
     PodConfig,
     Runpod,
     bootstrap,
+    download_steps,
     pod_commands,
     run_session,
 )
@@ -329,3 +330,19 @@ def test_a_detached_command_outlives_its_launcher_and_reports_its_exit_code(tmp_
         time.sleep(0.1)
     assert Path(rc).read_text().strip() == "3"
     assert Path(log).read_text().strip() == "hola"
+
+
+def test_a_session_downloads_only_the_weights_of_the_models_it_runs(cfg):
+    pilot = Pilot.load()
+    repos = {a[2] for a in download_steps(cfg, pilot, ["hidream"])}
+    assert repos == {"Comfy-Org/HiDream-O1-Image", "HiDream-ai/HiDream-O1-Image"}
+    order = []
+    bootstrap(cfg, pilot, "c0ffee", order.append, ["qwen"], pin=lambda hub, p: None)
+    assert not any("HiDream" in a[2] for a in order if a[1:2] == ["download"])
+
+
+def test_the_pod_commands_carry_the_models_to_prepare_and_the_model_to_run(cfg):
+    commands = pod_commands(cfg, ["captions"], "musubi", ["qwen"], "qwen")
+    assert commands.prepare is not None and commands.prepare.endswith("pod_preparar.py --modelos qwen")
+    assert "runs/piloto.py captions --backend musubi --modelo qwen " in commands.run
+    assert "--modelo" not in pod_commands(cfg, ["captions"], "musubi", MODELS).run

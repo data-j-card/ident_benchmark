@@ -73,3 +73,15 @@ def test_a_phase_naming_an_unknown_scenario_fails_when_built():
     typo = replace(pilot, phases={**pilot.phases, "humo": replace(pilot.phases["humo"], scenarios=("P99",))})
     with pytest.raises(ValueError, match="P99"):
         typo.phase("humo")
+
+
+def test_a_phase_knows_its_models_and_splits_into_one_phase_per_model():
+    pilot = Pilot.load()
+    assert pilot.phase("sonda_hidream").models == {"hidream"}
+    humo = pilot.phase("humo")
+    assert humo.models == {"qwen", "hidream"}
+    qwen, hidream = humo.only("qwen"), humo.only("hidream")
+    assert qwen.models == {"qwen"} and hidream.models == {"hidream"}
+    assert set(qwen.trains) | set(hidream.trains) == set(humo.trains)
+    assert set(qwen.gens) | set(hidream.gens) == set(humo.gens)
+    assert pilot.phase("sonda_hidream").only("qwen").models == frozenset()
