@@ -1,7 +1,10 @@
 import io
 import json
+import shutil
+import subprocess
 import sys
 import threading
+import time
 import urllib.error
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -113,9 +116,9 @@ class FakeCloud:
 
 
 class RecordingRemote:
-    def __init__(self, fail_on=None, polls_while_running=1):
+    def __init__(self, fail_on=None, polls_while_running=1, drops=0, pull_drops=0):
         self.calls, self.fail_on, self.started = [], fail_on, {}
-        self.polls = polls_while_running
+        self.polls, self.drops, self.pull_drops = polls_while_running, drops, pull_drops
 
     def run(self, command):
         self.calls.append(("run", command))
@@ -125,6 +128,9 @@ class RecordingRemote:
         self.started[rc] = [self.polls, 1 if self.fail_on and self.fail_on in command else 0]
 
     def status(self, rc):
+        if self.drops:
+            self.drops -= 1
+            raise subprocess.CalledProcessError(255, "ssh")
         left, code = self.started[rc]
         self.started[rc][0] -= 1
         return None if left > 0 else code
@@ -134,6 +140,9 @@ class RecordingRemote:
 
     def pull(self, remote, local):
         self.calls.append(("pull", remote))
+        if self.pull_drops:
+            self.pull_drops -= 1
+            raise subprocess.CalledProcessError(255, "ssh")
 
 
 def test_a_session_records_every_stage_and_deletes_the_pod(cfg, tmp_path):
@@ -212,3 +221,73 @@ def test_pod_paths_match_the_musubi_backend_settings(cfg):
     assert pod["python"] == f"{cfg.root}/musubi-tuner/.venv/bin/python"
     assert pod["hub"] == f"{cfg.root}/hub"
     assert pod["python"] in pod_commands(cfg, ["nativos"], "musubi").run
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def test_the_run_survives_ssh_drops_shorter_than_the_offline_window(cfg, tmp_path):
+    clock, said = Clock(), []
+    remote, cloud = RecordingRemote(polls_while_running=3, drops=5), FakeCloud(0)
+    run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, Commands(None, "x"), "t",
+                clock=clock, sleep=clock.sleep, tell=said.append)
+    assert cloud.deleted == ["pod1"] and len(said) == 5 and "sin conexion" in said[0]
+
+
+def test_a_pod_unreachable_past_the_offline_window_is_given_up_and_deleted(cfg, tmp_path):
+    clock = Clock()
+    remote, cloud = RecordingRemote(drops=10**6), FakeCloud(0)
+    with pytest.raises(subprocess.CalledProcessError):
+        run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, Commands(None, "x"), "t",
+                    clock=clock, sleep=clock.sleep, tell=lambda m: None)
+    assert clock.now <= cfg.offline_minutes * 60 * 3 + cfg.poll_seconds * 3
+    assert cloud.deleted == ["pod1"]
+
+
+def test_a_run_longer_than_the_session_cap_times_out_and_the_pod_is_deleted(cfg, tmp_path):
+    clock, cloud = Clock(), FakeCloud(0)
+    with pytest.raises(TimeoutError):
+        run_session(cfg, cloud, lambda ep: RecordingRemote(polls_while_running=10**9), tmp_path, tmp_path,
+                    Commands(None, "x"), "t", clock=clock, sleep=clock.sleep)
+    assert cloud.deleted == ["pod1"]
+
+
+def test_a_failed_final_pull_is_retried_before_the_pod_is_deleted(cfg, tmp_path):
+    clock, remote, cloud = Clock(), RecordingRemote(pull_drops=2), FakeCloud(0)
+    run_session(cfg, cloud, lambda ep: remote, tmp_path, tmp_path, Commands(None, "x"), "t",
+                clock=clock, sleep=clock.sleep, tell=lambda m: None)
+    assert [c[0] for c in remote.calls].count("pull") == 3 and cloud.deleted == ["pod1"]
+
+
+def test_a_failed_periodic_pull_does_not_stop_the_run(cfg, tmp_path):
+    fast = replace(cfg, pull_minutes=0.0005, poll_seconds=0.05)
+    remote, said = RecordingRemote(polls_while_running=6, pull_drops=1), []
+    record = run_session(fast, FakeCloud(0), lambda ep: remote, tmp_path, tmp_path, Commands(None, "x"), "t",
+                         tell=said.append)
+    assert any("descarga periodica fallida" in m for m in said)
+    assert next(s for s in record["etapas"] if s["etapa"] == "corrida")["descargas_fallidas"] >= 1
+
+
+@pytest.mark.skipif(shutil.which("setsid") is None, reason="needs setsid, as on the pod")
+def test_a_detached_command_outlives_its_launcher_and_reports_its_exit_code(tmp_path):
+    from benchid.pod import detached
+
+    root = tmp_path.as_posix()
+    rc, log = f"{root}/corrida.rc", f"{root}/salidas/sesiones/corrida.log"
+    subprocess.run(["sh", "-c", detached("echo hola; sleep 1; exit 3", log, rc)], check=True, timeout=5)
+    assert not Path(rc).exists()
+    subprocess.run(["sh", "-c", detached("echo otra; exit 0", log, rc)], check=True, timeout=5)
+    for _ in range(100):
+        if Path(rc).exists():
+            break
+        time.sleep(0.1)
+    assert Path(rc).read_text().strip() == "3"
+    assert Path(log).read_text().strip() == "hola"
