@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
@@ -21,9 +22,11 @@ from benchid.pod import (
     PodConfig,
     Runpod,
     bootstrap,
+    changed_since_last_pull,
     download_steps,
     pod_commands,
     run_session,
+    stage_results,
 )
 
 
@@ -346,3 +349,49 @@ def test_the_pod_commands_carry_the_models_to_prepare_and_the_model_to_run(cfg):
     assert commands.prepare is not None and commands.prepare.endswith("pod_preparar.py --modelos qwen")
     assert "runs/piloto.py captions --backend musubi --modelo qwen " in commands.run
     assert "--modelo" not in pod_commands(cfg, ["captions"], "musubi", MODELS).run
+
+
+def seed_outputs(root):
+    for name in ["imagenes/a.png", "imagenes/a.json", "mlflow.db", "mlartifacts/a.png", "entrenamientos/t/resultado.json",
+                 "entrenamientos/t/lora.safetensors", "entrenamientos/t/cache/x.npz", "imagenes/b.tmp.png"]:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x")
+
+
+def files(root):
+    return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+
+
+def test_checkpoints_cache_and_partial_images_never_leave_the_pod(tmp_path):
+    seed_outputs(tmp_path / "pod")
+    LocalRemote().pull((tmp_path / "pod").as_posix(), tmp_path / "laptop")
+    assert files(tmp_path / "laptop") == {"imagenes/a.png", "imagenes/a.json", "mlflow.db", "mlartifacts/a.png",
+                                          "entrenamientos/t/resultado.json"}
+
+
+def test_a_new_session_gets_the_records_but_no_images_or_checkpoints(tmp_path):
+    seed_outputs(tmp_path / "laptop")
+    stage_results(tmp_path / "laptop", tmp_path / "paquete")
+    assert files(tmp_path / "paquete") == {"imagenes/a.json", "mlflow.db", "entrenamientos/t/resultado.json"}
+
+
+@pytest.mark.skipif(shutil.which("setsid") is None, reason="needs GNU find and tar, as on the pod")
+def test_each_pull_from_the_pod_sends_only_what_changed_since_the_last_one(tmp_path):
+    root = tmp_path / "salidas"
+
+    def pull():
+        out = subprocess.run(["sh", "-c", changed_since_last_pull(root.as_posix())], capture_output=True, check=True)
+        with tarfile.open(fileobj=io.BytesIO(out.stdout), mode="r|") as tar:
+            names = {m.name for m in tar if m.isfile()}
+        subprocess.run(["sh", "-c", f"cd {root.as_posix()} && mv .descarga.nueva .descarga.ultima"], check=True)
+        return names
+
+    assert pull() == set()
+    seed_outputs(root)
+    assert pull() == {"./imagenes/a.png", "./imagenes/a.json", "./mlflow.db", "./mlartifacts/a.png",
+                      "./entrenamientos/t/resultado.json"}
+    time.sleep(0.05)
+    (root / "mlflow.db").write_text("y")
+    (root / "imagenes" / "c.png").write_text("z")
+    assert pull() == {"./mlflow.db", "./imagenes/c.png"}
+    assert pull() == set()
